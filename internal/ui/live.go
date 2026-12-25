@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"syscall"
@@ -23,20 +24,49 @@ func FullClear() { fmt.Print(clearScreen) }
 // next returns the full frame text for the current sample. The terminal cursor
 // is hidden during the loop and restored on exit.
 func LiveLoop(interval time.Duration, next func() (string, error)) error {
+	HideCursor()
+	FullClear()
+	defer ShowCursor()
+
+	return every(interval, func() error {
+		frame, err := next()
+		if err != nil {
+			return err
+		}
+		ClearAndHome()
+		fmt.Print(frame)
+		fmt.Print(dim + "\n(press Ctrl-C to quit)" + reset + "\n")
+		return nil
+	})
+}
+
+// StreamLoop writes the output of next() to w every interval until
+// SIGINT/SIGTERM, one after the other and without any terminal control
+// sequences. It is the live mode for machine-readable output, where cursor
+// movement and the quit hint would corrupt the stream.
+func StreamLoop(w io.Writer, interval time.Duration, next func() (string, error)) error {
+	return every(interval, func() error {
+		frame, err := next()
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, frame)
+		return err
+	})
+}
+
+// every calls step immediately and then once per interval, until step fails
+// or the process receives SIGINT/SIGTERM.
+func every(interval time.Duration, step func() error) error {
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	defer signal.Stop(sig)
-
-	HideCursor()
-	FullClear()
-	restore := func() { ShowCursor() }
-	defer restore()
 
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
 	// First frame immediately.
-	if err := renderOnce(next); err != nil {
+	if err := step(); err != nil {
 		return err
 	}
 	for {
@@ -44,20 +74,9 @@ func LiveLoop(interval time.Duration, next func() (string, error)) error {
 		case <-sig:
 			return nil
 		case <-ticker.C:
-			if err := renderOnce(next); err != nil {
+			if err := step(); err != nil {
 				return err
 			}
 		}
 	}
-}
-
-func renderOnce(next func() (string, error)) error {
-	frame, err := next()
-	if err != nil {
-		return err
-	}
-	ClearAndHome()
-	fmt.Print(frame)
-	fmt.Print(dim + "\n(press Ctrl-C to quit)" + reset + "\n")
-	return nil
 }

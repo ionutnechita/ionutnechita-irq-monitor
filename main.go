@@ -95,21 +95,31 @@ func main() {
 		if *interval <= 0 {
 			*interval = time.Second
 		}
-		err := ui.LiveLoop(*interval, func() (string, error) {
-			v, err := makeView()
-			if err != nil {
-				return "", err
-			}
-			if *width <= 0 {
-				renderer.SetWidth(resolveWidth(0)) // follow terminal resizes
-			}
-			renderer.SetHeight(ttyHeight()) // re-evaluate auto-columns on resize
-			if *jsonOut {
+		var err error
+		if *jsonOut {
+			// One JSON document per sample, with no terminal control
+			// sequences, so the stream can be piped into other tools.
+			err = ui.StreamLoop(os.Stdout, *interval, func() (string, error) {
+				v, err := makeView()
+				if err != nil {
+					return "", err
+				}
 				b, err := ui.JSON(info, v, *view == "irq" || *view == "all")
 				return string(b) + "\n", err
-			}
-			return renderer.Frame(v), nil
-		})
+			})
+		} else {
+			err = ui.LiveLoop(*interval, func() (string, error) {
+				v, err := makeView()
+				if err != nil {
+					return "", err
+				}
+				if *width <= 0 {
+					renderer.SetWidth(resolveWidth(0)) // follow terminal resizes
+				}
+				renderer.SetHeight(ttyHeight()) // re-evaluate auto-columns on resize
+				return renderer.Frame(v), nil
+			})
+		}
 		if err != nil {
 			fatal(err)
 		}
