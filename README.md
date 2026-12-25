@@ -13,6 +13,14 @@ It answers, at a glance:
 - Per-IRQ **requested vs effective affinity** — to catch masks that don't take
   effect or vectors pinned to the wrong core.
 
+## Requirements
+
+- Linux (reads `/proc` and `/sys`; x86 and arm64 `/proc/interrupts` layouts are
+  understood)
+- Go 1.26+ to build
+
+No root is needed: everything it reads is world-readable.
+
 ## Build
 
 ```sh
@@ -32,16 +40,25 @@ irq-monitor [flags]
 |------|---------|---------|
 | `--live` | off | continuous dashboard, refresh until Ctrl-C |
 | `--interval` | `1s` | sample window for rates (`0` = instant snapshot, no rates) |
-| `--view` | `all` | `all` \| `category` \| `core` \| `irq` \| `ipi` \| `isolation` |
+| `--view` | `all` | `all` \| `category` \| `core` \| `irq` \| `ipi` \| `isolation` (alias `isol`) |
 | `--filter` | — | comma list of categories to keep, e.g. `ice,i40e,nvme` |
-| `--cpu` | — | restrict to CPUs (list form), e.g. `12-14,0` |
-| `--top` | `40` | max rows in the `irq` view (`0` = all) |
+| `--cpu` | — | restrict to CPUs (list form), e.g. `12-14,0`; an unparsable list is an error |
+| `--top` | `40` | max rows in the `irq` and `isolation` views (`0` = all) |
 | `--no-zero` | off | hide rows with zero interrupts |
+| `--no-trunc` | off | do not truncate long columns (`EFFECTIVE CPUS`, affinity masks, `ACTIONS`) |
 | `--no-affinity` | off | skip per-IRQ affinity reads (faster on huge IRQ counts) |
-| `--no-color` | off | disable ANSI colors |
+| `--no-color` | off | disable ANSI colors (also off automatically when stdout is not a terminal) |
 | `--json` | off | machine-readable output |
-| `--width` | auto | output width for the load bars |
+| `--width` | auto | output width: terminal width, else `$COLUMNS`, else 120 |
+| `--columns` | `0` | `core` view: fold the per-CPU table into N columns (`0` = fit the terminal height, `1` = single, max 8) |
 | `--from` | — | analyse a saved `/proc/interrupts` capture from another host (one-shot, no rates, no local sysfs) |
+
+Flags can be written with one or two dashes. Invalid `--view` or `--cpu`
+values exit with status 2; a read error exits with status 1.
+
+With `--live --json` the tool writes one JSON document per interval to
+stdout, without any screen control sequences, so the stream can be piped into
+`jq` or a collector. The first document has `"has_rate": false`.
 
 ### Examples
 
@@ -49,12 +66,14 @@ irq-monitor [flags]
 irq-monitor --live                          # continuous dashboard
 irq-monitor --view category                 # aggregate by driver
 irq-monitor --view core --no-zero           # per-CPU load, skip idle cores
+irq-monitor --view core --columns 3         # fold a long CPU list into 3 columns
 irq-monitor --view irq --filter ice --top 50    # busiest ice vectors
 irq-monitor --cpu 12-14 --view irq          # what still fires on isolated cores
 irq-monitor --view ipi                      # per-CPU timer/IPI matrix
 irq-monitor --view ipi --cpu 12-14          # isolation health on isolated cores
 irq-monitor --view isolation                # which IRQs reach isolcpus + fix commands
 irq-monitor --json --interval 2s            # 2s rate window, JSON
+irq-monitor --live --json | jq .grand_rate  # stream of JSON documents
 irq-monitor --from irq.txt --view ipi       # analyse a capture from another host
 ```
 
@@ -73,7 +92,9 @@ irq-monitor --from irq.txt --view category   # later, on your machine
 A capture is a single point in time, so there are no per-second rates, and
 isolation/NUMA/driver names are *not* read from the local `/sys` (which would
 describe the wrong machine) — categories come straight from the capture's
-chip/action text. A leading echoed `cat /proc/interrupts` line is tolerated.
+chip/action text. A leading echoed `cat /proc/interrupts` line and shell
+prompts pasted around the table are tolerated. Without affinity data, `--cpu`
+in the `irq` view selects IRQs by the CPUs they have fired on.
 
 ## What the columns mean
 
@@ -99,7 +120,8 @@ plane: `ice-queue` / `ice-ctrl`, `iavf-queue` / `iavf-mbx`, `i40e-queue`,
 `ctrl` = adminq / OICR / misc / async, `mbx` = VF mailbox).
 
 - `EFFECTIVE CPUS` — union of effective affinity across the category's IRQs.
-- `HOTCPU` — the CPU that took the most interrupts in the last sample.
+- `HOTCPU` — the CPU that took the most of the category's interrupts in the
+  last sample (`-` without a rate sample or when the category was idle).
 
 **IRQ view**
 
@@ -161,3 +183,17 @@ internal/irq/                 /proc/interrupts + affinity parsing, categorizatio
 internal/model/               aggregation into category/core views + rate deltas
 internal/ui/                  ANSI rendering, live loop, JSON output
 ```
+
+## Development
+
+```sh
+gofmt -l .        # must print nothing
+go vet ./...
+go test ./...
+```
+
+The tests need no special hardware or privileges. The parser is checked
+against a real 144-CPU capture (`internal/irq/testdata/`), and every view is
+compared with golden files under `internal/ui/testdata/`. After an intended
+change to the output, regenerate them with `go test ./internal/ui -update`
+and review the diff.
