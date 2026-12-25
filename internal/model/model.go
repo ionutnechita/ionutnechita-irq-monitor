@@ -141,6 +141,7 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 	}
 
 	nCols := len(snap.CPUList)
+	prevCol := prevColumns(prev.Snap, snap)
 	coreTotal := make([]uint64, nCols)
 	coreDelta := make([]uint64, nCols)
 	coreActive := make([]int, nCols)
@@ -181,8 +182,7 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			if q.EffAff.Contains(snap.CPUList[i]) {
 				coreAff[i]++
 			}
-			if pq != nil && i < len(pq.Counts) && c >= pq.Counts[i] {
-				d := c - pq.Counts[i]
+			if d, ok := countDelta(pq, prevCol, i, c); ok {
 				coreDelta[i] += d
 				cs.Delta += d
 				irqDelta += d
@@ -209,8 +209,8 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			if dt > 0 {
 				ipi.Rate = float64(irqDelta) / dt
 				for i := range q.Counts {
-					if pq != nil && i < len(pq.Counts) && q.Counts[i] >= pq.Counts[i] {
-						ipi.PerCPURate[i] = float64(q.Counts[i]-pq.Counts[i]) / dt
+					if d, ok := countDelta(pq, prevCol, i, q.Counts[i]); ok {
+						ipi.PerCPURate[i] = float64(d) / dt
 					}
 				}
 			}
@@ -260,6 +260,44 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 	return v
 }
 
+// prevColumns maps each count column of cur to the column of prev that holds
+// the same CPU, or -1 when prev has no such CPU. /proc/interrupts only has
+// columns for online CPUs, so the layout shifts when a CPU goes offline or
+// comes back between two samples. It returns nil when there is no previous
+// sample.
+func prevColumns(prev, cur *irq.Snapshot) []int {
+	if prev == nil {
+		return nil
+	}
+	byCPU := make(map[int]int, len(prev.CPUList))
+	for i, cpu := range prev.CPUList {
+		byCPU[cpu] = i
+	}
+	cols := make([]int, len(cur.CPUList))
+	for i, cpu := range cur.CPUList {
+		if pi, ok := byCPU[cpu]; ok {
+			cols[i] = pi
+		} else {
+			cols[i] = -1
+		}
+	}
+	return cols
+}
+
+// countDelta returns how much the count in column col grew since the previous
+// sample of the same IRQ. ok is false when there is no baseline for that CPU
+// or the counter went backwards.
+func countDelta(pq *irq.IRQ, prevCol []int, col int, count uint64) (delta uint64, ok bool) {
+	if pq == nil || col >= len(prevCol) {
+		return 0, false
+	}
+	pi := prevCol[col]
+	if pi < 0 || pi >= len(pq.Counts) || count < pq.Counts[pi] {
+		return 0, false
+	}
+	return count - pq.Counts[pi], true
+}
+
 // buildIsolation populates the isolation view: device IRQs whose affinity or
 // activity reaches an isolated CPU (Leaks), and the residual architectural
 // counters still landing there (IsolIPIs). A host with no isolcpus has none.
@@ -270,6 +308,7 @@ func buildIsolation(v *View, info *sysinfo.Info, prev Sample, dt float64) {
 	}
 	snap := v.Cur
 	hk := info.Housekeeping()
+	prevCol := prevColumns(prev.Snap, snap)
 	isolCol := make([]bool, len(snap.CPUList))
 	for i, cpu := range snap.CPUList {
 		isolCol[i] = info.Isolcpus.Contains(cpu)
@@ -286,8 +325,8 @@ func buildIsolation(v *View, info *sysinfo.Info, prev Sample, dt float64) {
 				continue
 			}
 			isolTotal += q.Counts[i]
-			if pq != nil && i < len(pq.Counts) && q.Counts[i] >= pq.Counts[i] {
-				isolDelta += q.Counts[i] - pq.Counts[i]
+			if d, ok := countDelta(pq, prevCol, i, q.Counts[i]); ok {
+				isolDelta += d
 			}
 		}
 

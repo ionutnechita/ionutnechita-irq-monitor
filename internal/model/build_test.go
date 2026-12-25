@@ -234,3 +234,79 @@ func TestBuildAffinityCounts(t *testing.T) {
 		t.Errorf("nvme-queue EffCPUs = %s", got)
 	}
 }
+
+// /proc/interrupts has no column for an offline CPU, so the columns shift
+// when one goes away. Deltas must still compare each CPU with itself.
+func TestBuildCPUOfflined(t *testing.T) {
+	prev := sample(t, 0, `           CPU0       CPU1       CPU2       CPU3
+ 24:        100       5000        200        300  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       1000       9000       2000       3000   Local timer interrupts
+`)
+	cur := sample(t, time.Second, `           CPU0       CPU2       CPU3
+ 24:        110        220        330  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       1010       2020       3030   Local timer interrupts
+`)
+	v := Build(infoFor(cur), prev, cur)
+
+	if got := v.IRQRate["24"]; got != 60 {
+		t.Errorf("IRQRate[24] = %v, want 60", got)
+	}
+	wantCore := map[int]float64{0: 20, 2: 40, 3: 60}
+	for _, c := range v.Cores {
+		if c.Rate != wantCore[c.CPU] {
+			t.Errorf("CPU%d rate = %v, want %v", c.CPU, c.Rate, wantCore[c.CPU])
+		}
+	}
+	loc := ipi(t, v, "LOC")
+	for i, want := range []float64{10, 20, 30} {
+		if loc.PerCPURate[i] != want {
+			t.Errorf("LOC column %d rate = %v, want %v", i, loc.PerCPURate[i], want)
+		}
+	}
+	if got := category(t, v, "nvme-queue").HotCPU; got != 3 {
+		t.Errorf("HotCPU = %d, want 3", got)
+	}
+}
+
+// A CPU that came online between samples has no baseline: its lifetime
+// counts are not a rate, and the other CPUs keep their own baselines.
+func TestBuildCPUOnlined(t *testing.T) {
+	prev := sample(t, 0, `           CPU0       CPU2
+LOC:       1000       2000   Local timer interrupts
+`)
+	cur := sample(t, time.Second, `           CPU0       CPU1       CPU2
+LOC:       1010       7777       2020   Local timer interrupts
+`)
+	v := Build(infoFor(cur), prev, cur)
+
+	loc := ipi(t, v, "LOC")
+	for i, want := range []float64{10, 0, 20} {
+		if loc.PerCPURate[i] != want {
+			t.Errorf("LOC column %d rate = %v, want %v", i, loc.PerCPURate[i], want)
+		}
+	}
+	if loc.Rate != 30 || v.GrandRate != 30 {
+		t.Errorf("LOC rate/GrandRate = %v/%v, want 30", loc.Rate, v.GrandRate)
+	}
+}
+
+// The isolation view uses the same per-CPU deltas.
+func TestBuildIsolationCPUOfflined(t *testing.T) {
+	prev := sample(t, 0, `           CPU0       CPU1       CPU2       CPU3
+ 24:        100       5000        200        300  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+`)
+	cur := sample(t, time.Second, `           CPU0       CPU2       CPU3
+ 24:        100        200        300  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+`)
+	info := infoFor(cur)
+	info.Isolcpus = cpuset.ParseList("2-3")
+	v := Build(info, prev, cur)
+
+	// Nothing fired anywhere; comparing by column position would see CPU2's
+	// 200 against CPU1's 5000 and CPU3's 300 against CPU2's 200.
+	for _, lk := range v.Leaks {
+		if lk.Firing || lk.IsolDelta != 0 {
+			t.Errorf("leak reported as firing: %+v", lk)
+		}
+	}
+}
