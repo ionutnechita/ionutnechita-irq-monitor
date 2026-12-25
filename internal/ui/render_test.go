@@ -271,3 +271,29 @@ func TestJSONGolden(t *testing.T) {
 		t.Error("irqs present although not requested")
 	}
 }
+
+// Each value in the isolation table must sit under its column heading.
+func TestIsolationColumnsAlign(t *testing.T) {
+	out := New(testInfo(), Options{View: "isolation", Width: 120}).Frame(rateView(t))
+	lines := strings.Split(out, "\n")
+	for i, line := range lines {
+		if !strings.Contains(line, "ON-ISOL") {
+			continue
+		}
+		header, row := line, lines[i+1]
+		for _, col := range []struct{ heading, value string }{
+			{"CATEGORY", "ice-queue"},
+			{"ACTIONS", "ice-eth0-TxRx-1"},
+		} {
+			if h, v := strings.Index(header, col.heading), strings.Index(row, col.value); h != v {
+				t.Errorf("%s starts at column %d but its value %q at %d\n%s\n%s", col.heading, h, col.value, v, header, row)
+			}
+		}
+		// IRQ numbers are right-aligned under the right edge of "IRQ".
+		if h, v := strings.Index(header, "IRQ")+len("IRQ"), strings.Index(row, "42")+len("42"); h != v {
+			t.Errorf("IRQ column ends at %d but the number at %d\n%s\n%s", h, v, header, row)
+		}
+		return
+	}
+	t.Fatalf("no isolation table in:\n%s", out)
+}

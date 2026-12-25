@@ -767,7 +767,7 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 				}
 				return padRight(s, w)
 			}
-			b.WriteString(r.c(bold+markCol, mark) + " " + padLeft(lk.Name, 4) + "  " +
+			b.WriteString(r.c(bold+markCol, mark) + " " + padLeft(lk.Name, 5) + "  " +
 				padRight(trunc(lk.Category, 14), 14) +
 				r.c(yellow, fields(lk.OnIsol.String(), onW)) +
 				fields(lk.Eff.String(), effW) +

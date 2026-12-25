@@ -5,9 +5,9 @@ Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts   sample 2.00s   20.9k/s 
 ── Isolation check ──
   3 IRQ(s) reach isolcpus=4-7 — 1 firing now
     IRQ  CATEGORY      ON-ISOL EFF   SMP_AFF    ISOL/s   ISOL-TOTAL  ACTIONS
-!   42  ice-queue     5       5     0-7           125        7,250  ice-eth0-TxRx-1
-M   26  nvme-queue    6       6     6               0        2,000  nvme0q2
-    50  xhci_hcd      4       4     0-7             0            0  xhci_hcd
+!    42  ice-queue     5       5     0-7           125        7,250  ice-eth0-TxRx-1
+M    26  nvme-queue    6       6     6               0        2,000  nvme0q2
+     50  xhci_hcd      4       4     0-7             0            0  xhci_hcd
   ! = firing on isolated cores now   M = kernel-managed/pinned (can't be re-masked from userspace)
 
   Fix (steerable) — restrict requested affinity to housekeeping (0-3):

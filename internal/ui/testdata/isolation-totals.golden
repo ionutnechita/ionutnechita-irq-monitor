@@ -5,8 +5,8 @@ Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts
 ── Isolation check ──
   3 IRQ(s) reach isolcpus=4-7
     IRQ  CATEGORY      ON-ISOL EFF   SMP_AFF    ISOL/s   ISOL-TOTAL  ACTIONS
-    42  ice-queue     5       5     0-7             -        7,250  ice-eth0-TxRx-1
-M   26  nvme-queue    6       6     6               -        2,000  nvme0q2
+     42  ice-queue     5       5     0-7             -        7,250  ice-eth0-TxRx-1
+M    26  nvme-queue    6       6     6               -        2,000  nvme0q2
   … 1 more (use --top to show)
   ! = firing on isolated cores now   M = kernel-managed/pinned (can't be re-masked from userspace)
 
