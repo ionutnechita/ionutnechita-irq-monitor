@@ -30,6 +30,21 @@ func TestParseList(t *testing.T) {
 		{"auto", nil},
 		// A reversed range selects nothing rather than everything.
 		{"7-4", nil},
+		// Grouped ranges, as accepted by the kernel for isolcpus= and friends.
+		{"0-7:1/2", []int{0, 2, 4, 6}},
+		{"0-15:2/8", []int{0, 1, 8, 9}},
+		{"1-6:2/3,9", []int{1, 2, 4, 5, 9}},
+		{"0-3:2/2", []int{0, 1, 2, 3}},
+		{"0-3:4/2", nil},
+		{"0-7:0/2", nil},
+		{"0-7:1/0", nil},
+		{"0-7:1", nil},
+		{"0-7:a/b", nil},
+		// Out-of-range ids are dropped instead of being expanded.
+		{"0-99999999999", nil},
+		{"70000", nil},
+		{"65535", []int{65535}},
+		{"2,0-99999999999", []int{2}},
 	}
 	for _, c := range cases {
 		got := ParseList(c.in).Slice()

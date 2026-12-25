@@ -18,8 +18,16 @@ type Set struct {
 // New returns an empty Set.
 func New() Set { return Set{m: map[int]bool{}} }
 
+// MaxCPU is the highest CPU id a parsed list or mask may contain. It is well
+// above the kernel's own limit (NR_CPUS is at most 8192) and only bounds the
+// work done for a mistyped range such as "0-99999999999".
+const MaxCPU = 65535
+
 // ParseList parses a kernel cpu list such as "0-3,7,12-14". An empty or "-1"
-// string yields an empty set (some kernels write that for "none").
+// string yields an empty set (some kernels write that for "none"). The
+// kernel's grouped form "first-last:used/group" (for example "0-31:2/8", the
+// first 2 CPUs of every 8) is understood as well. Parts that are malformed or
+// reach beyond MaxCPU are skipped.
 func ParseList(s string) Set {
 	out := New()
 	s = strings.TrimSpace(s)
@@ -31,18 +39,31 @@ func ParseList(s string) Set {
 		if part == "" {
 			continue
 		}
+		used, group := 1, 1
+		if rng, stride, ok := strings.Cut(part, ":"); ok {
+			u, g, ok := strings.Cut(stride, "/")
+			var err1, err2 error
+			used, err1 = strconv.Atoi(strings.TrimSpace(u))
+			group, err2 = strconv.Atoi(strings.TrimSpace(g))
+			if !ok || err1 != nil || err2 != nil || used <= 0 || group <= 0 || used > group {
+				continue
+			}
+			part = strings.TrimSpace(rng)
+		}
 		if lo, hi, ok := strings.Cut(part, "-"); ok {
 			a, err1 := strconv.Atoi(strings.TrimSpace(lo))
 			b, err2 := strconv.Atoi(strings.TrimSpace(hi))
-			if err1 != nil || err2 != nil {
+			if err1 != nil || err2 != nil || a < 0 || b > MaxCPU {
 				continue
 			}
 			for c := a; c <= b; c++ {
-				out.m[c] = true
+				if (c-a)%group < used {
+					out.m[c] = true
+				}
 			}
 			continue
 		}
-		if c, err := strconv.Atoi(part); err == nil {
+		if c, err := strconv.Atoi(part); err == nil && c >= 0 && c <= MaxCPU {
 			out.m[c] = true
 		}
 	}
