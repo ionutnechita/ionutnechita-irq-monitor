@@ -310,3 +310,25 @@ func TestBuildIsolationCPUOfflined(t *testing.T) {
 		}
 	}
 }
+
+// The hot CPU is the busiest CPU of the whole category, not of whichever
+// member IRQ happens to come last in /proc/interrupts.
+func TestBuildHotCPUAcrossIRQs(t *testing.T) {
+	prev := sample(t, 0, `           CPU0       CPU1       CPU2       CPU3
+ 41:          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  1-edge  ice-eth0-TxRx-0
+ 42:          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  2-edge  ice-eth0-TxRx-1
+ 43:          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  3-edge  ice-eth0-TxRx-2
+ 44:          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  4-edge  ice-eth0-TxRx-3
+`)
+	cur := sample(t, time.Second, `           CPU0       CPU1       CPU2       CPU3
+ 41:          0      30000          0          0  IR-PCI-MSIX-0000:13:00.0  1-edge  ice-eth0-TxRx-0
+ 42:          0          0       2000          0  IR-PCI-MSIX-0000:13:00.0  2-edge  ice-eth0-TxRx-1
+ 43:          0          0          0      20000  IR-PCI-MSIX-0000:13:00.0  3-edge  ice-eth0-TxRx-2
+ 44:          0          0          0      15000  IR-PCI-MSIX-0000:13:00.0  4-edge  ice-eth0-TxRx-3
+`)
+	v := Build(infoFor(cur), prev, cur)
+	// CPU3 took 35000 over two IRQs, more than CPU1's 30000 from one.
+	if got := category(t, v, "ice-queue").HotCPU; got != 3 {
+		t.Errorf("HotCPU = %d, want 3", got)
+	}
+}

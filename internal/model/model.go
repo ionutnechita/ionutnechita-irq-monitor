@@ -149,6 +149,7 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 
 	catIdx := map[string]int{}
 	var cats []CategoryStat
+	var catColDelta [][]uint64 // per category: delta per count column
 
 	for _, q := range snap.IRQs {
 		// Find matching previous IRQ for delta computation.
@@ -162,6 +163,7 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			ci = len(cats)
 			catIdx[q.Category] = ci
 			cats = append(cats, CategoryStat{Name: q.Category, EffCPUs: cpuset.New(), HotCPU: -1})
+			catColDelta = append(catColDelta, make([]uint64, nCols))
 		}
 		cs := &cats[ci]
 		cs.NumIRQs++
@@ -170,8 +172,6 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			cs.EffCPUs.Add(c)
 		}
 
-		var catHotIdx = -1
-		var catHotDelta uint64
 		var irqDelta uint64
 		for i := 0; i < len(q.Counts) && i < nCols; i++ {
 			c := q.Counts[i]
@@ -186,10 +186,7 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 				coreDelta[i] += d
 				cs.Delta += d
 				irqDelta += d
-				if d > catHotDelta {
-					catHotDelta = d
-					catHotIdx = i
-				}
+				catColDelta[ci][i] += d
 			}
 		}
 		if dt > 0 {
@@ -216,10 +213,19 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			}
 			v.IPIs = append(v.IPIs, ipi)
 		}
-		if catHotIdx >= 0 && catHotDelta > 0 {
-			cs.HotCPU = snap.CPUList[catHotIdx]
-		}
 		v.GrandTotal += q.Total
+	}
+
+	// The hot CPU of a category is the one that took the most of its
+	// interrupts this period, summed over all member IRQs.
+	for ci := range cats {
+		var hot uint64
+		for i, d := range catColDelta[ci] {
+			if d > hot {
+				hot = d
+				cats[ci].HotCPU = snap.CPUList[i]
+			}
+		}
 	}
 
 	if dt > 0 {
