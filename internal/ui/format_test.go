@@ -35,10 +35,25 @@ func TestHumanShort(t *testing.T) {
 		980000:  "980.0k",
 		1000000: "1.0M",
 		6500000: "6.5M",
+		// Values that would round up to "1000.0" move to the next unit.
+		999949:    "999.9k",
+		999950:    "1.0M",
+		999999:    "1.0M",
+		999949999: "999.9M",
+		999950000: "1.0G",
+		// Long-running hosts pass a billion timer interrupts per CPU.
+		3104118942:           "3.1G",
+		829906306:            "829.9M",
+		1234567890123:        "1.2T",
+		18446744073709551615: "18.4E",
 	}
 	for in, want := range cases {
-		if got := humanShort(in); got != want {
+		got := humanShort(in)
+		if got != want {
 			t.Errorf("humanShort(%d) = %q, want %q", in, got, want)
+		}
+		if len(got) > 6 {
+			t.Errorf("humanShort(%d) = %q does not fit a 7-character cell", in, got)
 		}
 	}
 }
@@ -60,6 +75,12 @@ func TestRate(t *testing.T) {
 		{34500, "34.5k"},
 		{1e6, "1.00M"},
 		{1234567, "1.23M"},
+		// Rounding never produces four digits before the decimal point.
+		{99.96, "100"},
+		{999.4, "999"},
+		{999.5, "1.0k"},
+		{999949, "999.9k"},
+		{999950, "1.00M"},
 	}
 	for _, c := range cases {
 		if got := rate(c.in); got != c.want {

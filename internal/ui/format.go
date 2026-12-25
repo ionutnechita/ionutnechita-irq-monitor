@@ -46,29 +46,35 @@ func commaUint(n uint64) string {
 	return b.String()
 }
 
-// humanShort formats a count compactly for dense tables: 6.5M, 980k, 138.
+// humanShort formats a count compactly for dense tables: 138, 980.0k, 6.5M,
+// 3.1G. The result is at most 6 characters wide, so it always fits the
+// 7-character cells of the IPI matrix with a separating space.
 func humanShort(n uint64) string {
-	f := float64(n)
-	switch {
-	case n >= 1e6:
-		return strconv.FormatFloat(f/1e6, 'f', 1, 64) + "M"
-	case n >= 1e3:
-		return strconv.FormatFloat(f/1e3, 'f', 1, 64) + "k"
-	default:
+	if n < 1000 {
 		return strconv.FormatUint(n, 10)
 	}
+	const units = "kMGTPE"
+	f := float64(n) / 1e3
+	u := 0
+	// 999.95 is where one decimal would round up to "1000.0".
+	for f >= 999.95 && u < len(units)-1 {
+		f /= 1e3
+		u++
+	}
+	return strconv.FormatFloat(f, 'f', 1, 64) + units[u:u+1]
 }
 
-// rate formats interrupts/sec compactly: 1.2M, 34.5k, 980, 0.
+// rate formats interrupts/sec compactly: 1.20M, 34.5k, 980, 12.5, 0. The
+// thresholds sit where the smaller unit would round up to four digits.
 func rate(r float64) string {
 	switch {
 	case r <= 0:
 		return "0"
-	case r >= 1e6:
+	case r >= 999950:
 		return strconv.FormatFloat(r/1e6, 'f', 2, 64) + "M"
-	case r >= 1e3:
+	case r >= 999.5:
 		return strconv.FormatFloat(r/1e3, 'f', 1, 64) + "k"
-	case r >= 100:
+	case r >= 99.95:
 		return strconv.FormatFloat(r, 'f', 0, 64)
 	default:
 		return strconv.FormatFloat(r, 'f', 1, 64)

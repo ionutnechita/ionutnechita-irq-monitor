@@ -4,7 +4,7 @@ Default IRQ aff 0-3   cmdline irqaffinity=0-3
 Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts
 ── Per-CPU kernel / IPI counters ──   cells = lifetime totals
 SYMBOL    TOTAL  RATE/s      C0     C1     C2     C3    C4*    C5*    C6*    C7*
-LOC     3358.1M       0 3104.1M  92.6M  81.2M  80.1M    849    850    846    847
+LOC        3.4G       0    3.1G  92.6M  81.2M  80.1M    849    850    846    847
 RES       17.8M       0    4.8M   5.0M   4.1M   3.9M      1      1      1      2
 CAL        8.7M       0    2.2M   2.3M   2.1M   2.0M  18.3k  18.3k  18.3k  18.3k
 * = isolated   LOC=local-timer RES=reschedule CAL=func-call-IPI TLB=shootdown NMI/PMI/IWI=nmi/perf/irq-work

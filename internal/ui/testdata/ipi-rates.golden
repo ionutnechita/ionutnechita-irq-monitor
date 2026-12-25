@@ -5,7 +5,7 @@ Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts   sample 2.00s   20.9k/s 
 ── Per-CPU kernel / IPI counters ──   cells = interrupts/s
 SYMBOL    TOTAL  RATE/s      C0     C1     C2     C3    C4*    C5*    C6*    C7*
 NMI           0       0       .      .      .      .      .      .      .      .
-LOC     3358.1M    4.0k    1.0k   1.0k   1.0k   1.0k      .      .    1.0      .
+LOC        3.4G    4.0k    1.0k   1.0k   1.0k   1.0k      .      .    1.0      .
 RES       17.8M     235    50.0    150   25.0   10.0      .      .      .      .
 CAL        8.7M    22.0     5.0    5.0    5.0    5.0      .    2.0      .      .
 ERR           0       0       .      .      .      .      .      .      .      .
