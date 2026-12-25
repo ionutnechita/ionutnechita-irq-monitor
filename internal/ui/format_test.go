@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -81,10 +82,29 @@ func TestRate(t *testing.T) {
 		{999.5, "1.0k"},
 		{999949, "999.9k"},
 		{999950, "1.00M"},
+		// Past 1000M the unit moves on, as in humanShort.
+		{999.99e6, "999.99M"},
+		{999994999, "999.99M"},
+		{999995000, "1.00G"},
+		{1e9, "1.00G"},
+		{2.5e9, "2.50G"},
+		{999994999999, "999.99G"},
+		{999995000000, "1.00T"},
+		{1e12, "1.00T"},
+		{1.5e15, "1.50P"},
+		{18.4e18, "18.40E"},
+		// Not a rate at all.
+		{math.NaN(), "-"},
+		{math.Inf(1), "-"},
+		{math.Inf(-1), "-"},
 	}
 	for _, c := range cases {
-		if got := rate(c.in); got != c.want {
+		got := rate(c.in)
+		if got != c.want {
 			t.Errorf("rate(%v) = %q, want %q", c.in, got, c.want)
+		}
+		if len(got) > 7 {
+			t.Errorf("rate(%v) = %q does not fit an 8-character column", c.in, got)
 		}
 	}
 }

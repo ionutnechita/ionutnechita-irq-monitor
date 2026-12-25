@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -65,14 +66,26 @@ func humanShort(n uint64) string {
 	return strconv.FormatFloat(f, 'f', 1, 64) + units[u:u+1]
 }
 
-// rate formats interrupts/sec compactly: 1.20M, 34.5k, 980, 12.5, 0. The
-// thresholds sit where the smaller unit would round up to four digits.
+// rate formats interrupts/sec compactly: 2.50G, 1.20M, 34.5k, 980, 12.5, 0.
+// The thresholds sit where the smaller unit would round up to four digits,
+// so the result is at most 7 characters wide. A value that is not a number
+// (NaN, infinite) is shown as "-", like a rate that is not known yet.
 func rate(r float64) string {
 	switch {
+	case math.IsNaN(r) || math.IsInf(r, 0):
+		return "-"
 	case r <= 0:
 		return "0"
 	case r >= 999950:
-		return strconv.FormatFloat(r/1e6, 'f', 2, 64) + "M"
+		const units = "MGTPE"
+		f := r / 1e6
+		u := 0
+		// 999.995 is where two decimals would round up to "1000.00".
+		for f >= 999.995 && u < len(units)-1 {
+			f /= 1e3
+			u++
+		}
+		return strconv.FormatFloat(f, 'f', 2, 64) + units[u:u+1]
 	case r >= 999.5:
 		return strconv.FormatFloat(r/1e3, 'f', 1, 64) + "k"
 	case r >= 99.95:
