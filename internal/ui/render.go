@@ -514,12 +514,18 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 		}
 		if !r.opt.CPUFilter.Empty() {
 			// Keep only IRQs whose effective affinity intersects the filter.
+			// Without affinity data (--no-affinity, or a --from capture) go
+			// by where the IRQ has actually fired instead.
 			hit := false
-			for _, cpu := range q.EffAff.Slice() {
-				if r.opt.CPUFilter.Contains(cpu) {
-					hit = true
-					break
+			if q.EffAff.Empty() {
+				for i, n := range q.Counts {
+					if n > 0 && i < len(v.CPUList) && r.opt.CPUFilter.Contains(v.CPUList[i]) {
+						hit = true
+						break
+					}
 				}
+			} else {
+				hit = !q.EffAff.Intersect(r.opt.CPUFilter).Empty()
 			}
 			if !hit {
 				continue

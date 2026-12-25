@@ -297,3 +297,30 @@ func TestIsolationColumnsAlign(t *testing.T) {
 	}
 	t.Fatalf("no isolation table in:\n%s", out)
 }
+
+// A capture from another host has no affinity files. --cpu must then select
+// IRQs by the CPUs they fired on rather than matching nothing at all.
+func TestIRQViewCPUFilterWithoutAffinity(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "interrupts")
+	if err := os.WriteFile(path, []byte(interruptsAfter), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := irq.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := sysinfo.Offline(snap.CPUList, "(capture)")
+	v := model.Build(info, model.Sample{}, model.Sample{Snap: snap})
+
+	out := New(info, Options{View: "irq", Width: 120, CPUFilter: cpuset.ParseList("4-7")}).Frame(v)
+	for _, want := range []string{"nvme0q2", "ice-eth0-TxRx-1"} { // fired on CPU6 and CPU5
+		if !strings.Contains(out, want) {
+			t.Errorf("IRQ %s fired on a selected CPU but is not listed:\n%s", want, out)
+		}
+	}
+	for _, unwanted := range []string{"nvme0q0", "ttyS0", "xhci_hcd", "ice-eth0-TxRx-0"} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("IRQ %s never fired on CPUs 4-7 but is listed:\n%s", unwanted, out)
+		}
+	}
+}
