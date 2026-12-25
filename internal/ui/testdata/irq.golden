@@ -1,0 +1,14 @@
+irq-monitor  kernel 6.12.0-test PREEMPT_RT   CPUs: 8 online   NUMA nodes: 2
+Isolation isolcpus=4-7  nohz_full=4-7  rcu_nocbs=4-6   Housekeeping=0-3
+Default IRQ aff 0-3   cmdline irqaffinity=0-3
+Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts   sample 2.00s   20.9k/s total
+── Per-IRQ detail ──
+  IRQ  CATEGORY    EFF     SMP_AFF       RATE/s          TOTAL  ACTIONS
+   41  ice-queue   1       0-3            15.0k      2,530,000  ice-eth0-TxRx-0
+   42  ice-queue   5       0-7             1.1k      2,409,250  ice-eth0-TxRx-1
+   25  nvme-queue  3       0-3              350        400,700  nvme0q1
+   24  nvme-queue  0       0                200      1,500,400  nvme0q0
+   40  ice-ctrl    0       0-3              1.0         40,002  ice-0000:13:00.0:misc
+    4  ttyS0       0       0-3                0          3,994  ttyS0
+   26  nvme-queue  6       6                  0          2,000  nvme0q2
+   50  xhci_hcd    4       0-7                0              0  xhci_hcd

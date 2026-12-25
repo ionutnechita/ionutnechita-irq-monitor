@@ -1,0 +1,353 @@
+{
+  "kernel": "6.12.0-test",
+  "realtime": true,
+  "online_cpus": "0-7",
+  "isolcpus": "4-7",
+  "nohz_full": "4-7",
+  "rcu_nocbs": "4-6",
+  "housekeeping": "0-3",
+  "interval_sec": 2,
+  "has_rate": true,
+  "total_irqs": 13,
+  "grand_total": 3391490297,
+  "grand_rate": 20934,
+  "categories": [
+    {
+      "name": "ice-queue",
+      "num_irqs": 2,
+      "total": 4939250,
+      "rate": 16125,
+      "effective_cpus": "1,5",
+      "hot_cpu": 2
+    },
+    {
+      "name": "kernel",
+      "num_irqs": 5,
+      "total": 3384603951,
+      "rate": 4258,
+      "effective_cpus": "-",
+      "hot_cpu": 0
+    },
+    {
+      "name": "nvme-queue",
+      "num_irqs": 3,
+      "total": 1903100,
+      "rate": 550,
+      "effective_cpus": "0,3,6",
+      "hot_cpu": 3
+    },
+    {
+      "name": "ice-ctrl",
+      "num_irqs": 1,
+      "total": 40002,
+      "rate": 1,
+      "effective_cpus": "0",
+      "hot_cpu": 0
+    },
+    {
+      "name": "ttyS0",
+      "num_irqs": 1,
+      "total": 3994,
+      "rate": 0,
+      "effective_cpus": "0",
+      "hot_cpu": -1
+    },
+    {
+      "name": "xhci_hcd",
+      "num_irqs": 1,
+      "total": 0,
+      "rate": 0,
+      "effective_cpus": "4",
+      "hot_cpu": -1
+    }
+  ],
+  "cores": [
+    {
+      "cpu": 0,
+      "role": "HK",
+      "flags": "...",
+      "class": "",
+      "core_id": 0,
+      "smt": true,
+      "node": 0,
+      "active_irqs": 7,
+      "affinity_irqs": 3,
+      "total": 3112265265,
+      "rate": 1256
+    },
+    {
+      "cpu": 1,
+      "role": "HK",
+      "flags": "...",
+      "class": "",
+      "core_id": 1,
+      "smt": true,
+      "node": 0,
+      "active_irqs": 6,
+      "affinity_irqs": 1,
+      "total": 103074285,
+      "rate": 16205
+    },
+    {
+      "cpu": 2,
+      "role": "HK",
+      "flags": "...",
+      "class": "",
+      "core_id": 2,
+      "smt": true,
+      "node": 1,
+      "active_irqs": 6,
+      "affinity_irqs": 0,
+      "total": 89938810,
+      "rate": 2030
+    },
+    {
+      "cpu": 3,
+      "role": "HK",
+      "flags": "...",
+      "class": "",
+      "core_id": 3,
+      "smt": true,
+      "node": 1,
+      "active_irqs": 4,
+      "affinity_irqs": 1,
+      "total": 86126086,
+      "rate": 1315
+    },
+    {
+      "cpu": 4,
+      "role": "ISOL",
+      "flags": "inr",
+      "class": "",
+      "core_id": 0,
+      "smt": true,
+      "node": 0,
+      "active_irqs": 3,
+      "affinity_irqs": 1,
+      "total": 19150,
+      "rate": 0
+    },
+    {
+      "cpu": 5,
+      "role": "ISOL",
+      "flags": "inr",
+      "class": "",
+      "core_id": 1,
+      "smt": true,
+      "node": 0,
+      "active_irqs": 4,
+      "affinity_irqs": 1,
+      "total": 26405,
+      "rate": 127
+    },
+    {
+      "cpu": 6,
+      "role": "ISOL",
+      "flags": "inr",
+      "class": "",
+      "core_id": 2,
+      "smt": true,
+      "node": 1,
+      "active_irqs": 4,
+      "affinity_irqs": 1,
+      "total": 21147,
+      "rate": 1
+    },
+    {
+      "cpu": 7,
+      "role": "ISOL",
+      "flags": "in.",
+      "class": "",
+      "core_id": 3,
+      "smt": true,
+      "node": 1,
+      "active_irqs": 3,
+      "affinity_irqs": 0,
+      "total": 19149,
+      "rate": 0
+    }
+  ],
+  "irqs": [
+    {
+      "irq": "4",
+      "category": "ttyS0",
+      "effective_affinity": "0",
+      "smp_affinity": "0-3",
+      "node": -1,
+      "total": 3994,
+      "rate": 0,
+      "chip": "IR-IO-APIC",
+      "actions": "ttyS0"
+    },
+    {
+      "irq": "24",
+      "category": "nvme-queue",
+      "effective_affinity": "0",
+      "smp_affinity": "0",
+      "node": -1,
+      "total": 1500400,
+      "rate": 200,
+      "chip": "IR-PCI-MSIX-0000:03:00.0",
+      "actions": "nvme0q0"
+    },
+    {
+      "irq": "25",
+      "category": "nvme-queue",
+      "effective_affinity": "3",
+      "smp_affinity": "0-3",
+      "node": -1,
+      "total": 400700,
+      "rate": 350,
+      "chip": "IR-PCI-MSIX-0000:03:00.0",
+      "actions": "nvme0q1"
+    },
+    {
+      "irq": "26",
+      "category": "nvme-queue",
+      "effective_affinity": "6",
+      "smp_affinity": "6",
+      "node": -1,
+      "total": 2000,
+      "rate": 0,
+      "chip": "IR-PCI-MSIX-0000:03:00.0",
+      "actions": "nvme0q2"
+    },
+    {
+      "irq": "40",
+      "category": "ice-ctrl",
+      "effective_affinity": "0",
+      "smp_affinity": "0-3",
+      "node": -1,
+      "total": 40002,
+      "rate": 1,
+      "chip": "IR-PCI-MSIX-0000:13:00.0",
+      "actions": "ice-0000:13:00.0:misc"
+    },
+    {
+      "irq": "41",
+      "category": "ice-queue",
+      "effective_affinity": "1",
+      "smp_affinity": "0-3",
+      "node": -1,
+      "total": 2530000,
+      "rate": 15000,
+      "chip": "IR-PCI-MSIX-0000:13:00.0",
+      "actions": "ice-eth0-TxRx-0"
+    },
+    {
+      "irq": "42",
+      "category": "ice-queue",
+      "effective_affinity": "5",
+      "smp_affinity": "0-7",
+      "node": -1,
+      "total": 2409250,
+      "rate": 1125,
+      "chip": "IR-PCI-MSIX-0000:13:00.0",
+      "actions": "ice-eth0-TxRx-1"
+    },
+    {
+      "irq": "50",
+      "category": "xhci_hcd",
+      "effective_affinity": "4",
+      "smp_affinity": "0-7",
+      "node": -1,
+      "total": 0,
+      "rate": 0,
+      "chip": "IR-PCI-MSI-0000:00:14.0",
+      "actions": "xhci_hcd"
+    },
+    {
+      "irq": "NMI",
+      "category": "kernel",
+      "effective_affinity": "-",
+      "smp_affinity": "-",
+      "node": -1,
+      "total": 0,
+      "rate": 0,
+      "chip": "kernel",
+      "actions": "Non-maskable interrupts"
+    },
+    {
+      "irq": "LOC",
+      "category": "kernel",
+      "effective_affinity": "-",
+      "smp_affinity": "-",
+      "node": -1,
+      "total": 3358130232,
+      "rate": 4001,
+      "chip": "kernel",
+      "actions": "Local timer interrupts"
+    },
+    {
+      "irq": "RES",
+      "category": "kernel",
+      "effective_affinity": "-",
+      "smp_affinity": "-",
+      "node": -1,
+      "total": 17800475,
+      "rate": 235,
+      "chip": "kernel",
+      "actions": "Rescheduling interrupts"
+    },
+    {
+      "irq": "CAL",
+      "category": "kernel",
+      "effective_affinity": "-",
+      "smp_affinity": "-",
+      "node": -1,
+      "total": 8673244,
+      "rate": 22,
+      "chip": "kernel",
+      "actions": "Function call interrupts"
+    },
+    {
+      "irq": "ERR",
+      "category": "kernel",
+      "effective_affinity": "-",
+      "smp_affinity": "-",
+      "node": -1,
+      "total": 0,
+      "rate": 0,
+      "chip": "kernel",
+      "actions": ""
+    }
+  ],
+  "isolation_leaks": [
+    {
+      "irq": "42",
+      "category": "ice-queue",
+      "on_isolcpus": "5",
+      "effective_affinity": "5",
+      "smp_affinity": "0-7",
+      "isol_total": 7250,
+      "isol_rate": 125,
+      "firing": true,
+      "managed": false,
+      "actions": "ice-eth0-TxRx-1"
+    },
+    {
+      "irq": "26",
+      "category": "nvme-queue",
+      "on_isolcpus": "6",
+      "effective_affinity": "6",
+      "smp_affinity": "6",
+      "isol_total": 2000,
+      "isol_rate": 0,
+      "firing": false,
+      "managed": true,
+      "actions": "nvme0q2"
+    },
+    {
+      "irq": "50",
+      "category": "xhci_hcd",
+      "on_isolcpus": "4",
+      "effective_affinity": "4",
+      "smp_affinity": "0-7",
+      "isol_total": 0,
+      "isol_rate": 0,
+      "firing": false,
+      "managed": false,
+      "actions": "xhci_hcd"
+    }
+  ]
+}

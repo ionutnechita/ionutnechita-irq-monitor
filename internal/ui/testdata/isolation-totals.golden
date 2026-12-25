@@ -1,0 +1,24 @@
+irq-monitor  kernel 6.12.0-test PREEMPT_RT   CPUs: 8 online   NUMA nodes: 2
+Isolation isolcpus=4-7  nohz_full=4-7  rcu_nocbs=4-6   Housekeeping=0-3
+Default IRQ aff 0-3   cmdline irqaffinity=0-3
+Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts
+── Isolation check ──
+  3 IRQ(s) reach isolcpus=4-7
+    IRQ  CATEGORY      ON-ISOL EFF   SMP_AFF    ISOL/s   ISOL-TOTAL  ACTIONS
+    42  ice-queue     5       5     0-7             -        7,250  ice-eth0-TxRx-1
+M   26  nvme-queue    6       6     6               -        2,000  nvme0q2
+  … 1 more (use --top to show)
+  ! = firing on isolated cores now   M = kernel-managed/pinned (can't be re-masked from userspace)
+
+  Fix (steerable) — restrict requested affinity to housekeeping (0-3):
+    echo 0-3 > /proc/irq/42/smp_affinity_list
+  Or persistently at boot: irqaffinity=0-3
+
+  Managed/pinned (IRQ 26) — per-CPU queues; a userspace re-mask is rejected (-EIO).
+  Keep these off the isolated cores at boot: isolcpus=managed_irq,4-7
+
+  Architectural counters still on isolated cores (need nohz_full/rcu_nocbs, not affinity):
+  SYM      ISOL/s   ISOL-TOTAL  DESC
+  CAL           -       73,204  Function call interrupts
+  LOC           -        3,392  Local timer interrupts
+  RES           -            5  Rescheduling interrupts

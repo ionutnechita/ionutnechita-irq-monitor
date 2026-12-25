@@ -1,0 +1,152 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+func TestCommaUint(t *testing.T) {
+	cases := map[uint64]string{
+		0:                    "0",
+		7:                    "7",
+		999:                  "999",
+		1000:                 "1,000",
+		12345:                "12,345",
+		123456:               "123,456",
+		1234567:              "1,234,567",
+		1000000:              "1,000,000",
+		18446744073709551615: "18,446,744,073,709,551,615",
+	}
+	for in, want := range cases {
+		if got := commaUint(in); got != want {
+			t.Errorf("commaUint(%d) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestHumanShort(t *testing.T) {
+	cases := map[uint64]string{
+		0:       "0",
+		138:     "138",
+		999:     "999",
+		1000:    "1.0k",
+		18300:   "18.3k",
+		980000:  "980.0k",
+		1000000: "1.0M",
+		6500000: "6.5M",
+	}
+	for in, want := range cases {
+		if got := humanShort(in); got != want {
+			t.Errorf("humanShort(%d) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestRate(t *testing.T) {
+	cases := []struct {
+		in   float64
+		want string
+	}{
+		{-5, "0"},
+		{0, "0"},
+		{0.04, "0.0"},
+		{0.5, "0.5"},
+		{1, "1.0"},
+		{99.94, "99.9"},
+		{100, "100"},
+		{980, "980"},
+		{1000, "1.0k"},
+		{34500, "34.5k"},
+		{1e6, "1.00M"},
+		{1234567, "1.23M"},
+	}
+	for _, c := range cases {
+		if got := rate(c.in); got != c.want {
+			t.Errorf("rate(%v) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestPad(t *testing.T) {
+	if got := padRight("ab", 5); got != "ab   " {
+		t.Errorf("padRight = %q", got)
+	}
+	if got := padLeft("ab", 5); got != "   ab" {
+		t.Errorf("padLeft = %q", got)
+	}
+	// Longer strings are returned whole, never cut.
+	if got := padRight("abcdef", 3); got != "abcdef" {
+		t.Errorf("padRight long = %q", got)
+	}
+	if got := padLeft("abcdef", 3); got != "abcdef" {
+		t.Errorf("padLeft long = %q", got)
+	}
+	if padRight("", 0) != "" || padLeft("", 0) != "" {
+		t.Error("zero width must give an empty string")
+	}
+}
+
+func TestTrunc(t *testing.T) {
+	cases := []struct {
+		in   string
+		w    int
+		want string
+	}{
+		{"0-35,72-107", 20, "0-35,72-107"},
+		{"0-35,72-107", 11, "0-35,72-107"},
+		{"0-35,72-107", 8, "0-35,72…"},
+		{"abcdef", 2, "a…"},
+		{"abcdef", 1, "a"},
+		{"abcdef", 0, ""},
+		{"abcdef", -3, ""},
+		{"", 5, ""},
+	}
+	for _, c := range cases {
+		got := trunc(c.in, c.w)
+		if got != c.want {
+			t.Errorf("trunc(%q, %d) = %q, want %q", c.in, c.w, got, c.want)
+		}
+		if n := utf8.RuneCountInString(got); c.w > 0 && n > c.w {
+			t.Errorf("trunc(%q, %d) is %d characters wide", c.in, c.w, n)
+		}
+	}
+}
+
+func TestBar(t *testing.T) {
+	cases := []struct {
+		value, max float64
+		width      int
+		want       string
+	}{
+		{0, 100, 4, "    "},
+		{50, 0, 4, "    "},
+		{-1, 100, 4, "    "},
+		{100, 100, 4, "████"},
+		{250, 100, 4, "████"}, // clamped to full
+		{50, 100, 4, "██  "},
+		{20, 100, 2, "▌ "}, // partial cells round up to the next eighth
+		{1, 1000, 4, "▏   "}, // anything non-zero is visible
+		{10, 100, 0, ""},
+		{10, 100, -2, ""},
+	}
+	for _, c := range cases {
+		got := bar(c.value, c.max, c.width)
+		if got != c.want {
+			t.Errorf("bar(%v, %v, %d) = %q, want %q", c.value, c.max, c.width, got, c.want)
+		}
+		if n := utf8.RuneCountInString(got); c.width > 0 && n != c.width {
+			t.Errorf("bar(%v, %v, %d) is %d cells wide", c.value, c.max, c.width, n)
+		}
+	}
+
+	// The bar is always exactly as wide as asked, for any fraction.
+	for i := 0; i <= 1000; i++ {
+		if got := bar(float64(i), 1000, 13); utf8.RuneCountInString(got) != 13 {
+			t.Fatalf("bar(%d, 1000, 13) = %q is not 13 cells", i, got)
+		}
+	}
+	if !strings.HasPrefix(bar(999, 1000, 10), "█████████") {
+		t.Errorf("bar(999, 1000, 10) = %q", bar(999, 1000, 10))
+	}
+}

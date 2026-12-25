@@ -1,0 +1,14 @@
+irq-monitor  kernel 6.12.0-test PREEMPT_RT   CPUs: 8 online   NUMA nodes: 2
+Isolation isolcpus=4-7  nohz_full=4-7  rcu_nocbs=4-6   Housekeeping=0-3
+Default IRQ aff 0-3   cmdline irqaffinity=0-3
+Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts   sample 2.00s   20.9k/s total
+── Per-CPU interrupt load ──   flags: i=isolcpus n=nohz_full r=rcu_nocbs   TYPE: P/E core or ht=SMT   same CORE = SMT siblings
+ CPU  ROLE FLAGS TYPE  CORE NODE  ACT  AFF          TOTAL    RATE/s  LOAD
+   0  HK   ...   ht       0    0    7    3  3,112,265,265      1.3k  │███▏                                    │
+   1  HK   ...   ht       1    0    6    1    103,074,285     16.2k  │████████████████████████████████████████│
+   2  HK   ...   ht       2    1    6    0     89,938,810      2.0k  │█████▏                                  │
+   3  HK   ...   ht       3    1    4    1     86,126,086      1.3k  │███▎                                    │
+   4  ISOL inr   ht       0    0    3    1         19,150         0  │                                        │
+   5  ISOL inr   ht       1    0    4    1         26,405       127  │▍                                       │
+   6  ISOL inr   ht       2    1    4    1         21,147       1.0  │▏                                       │
+   7  ISOL in.   ht       3    1    3    0         19,149         0  │                                        │

@@ -1,0 +1,273 @@
+package ui
+
+import (
+	"bytes"
+	"encoding/json"
+	"flag"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/IonutNechita/irq-monitor/internal/cpuset"
+	"github.com/IonutNechita/irq-monitor/internal/irq"
+	"github.com/IonutNechita/irq-monitor/internal/model"
+	"github.com/IonutNechita/irq-monitor/internal/sysinfo"
+)
+
+var update = flag.Bool("update", false, "rewrite the golden files under testdata/")
+
+func checkGolden(t *testing.T, name string, got []byte) {
+	t.Helper()
+	path := filepath.Join("testdata", name)
+	if *update {
+		if err := os.WriteFile(path, got, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("output differs from %s (run 'go test ./internal/ui -update' after an intended change)\n--- got ---\n%s\n--- want ---\n%s", path, got, want)
+	}
+}
+
+// An 8-CPU host: CPUs 4-7 isolated, two NUMA nodes, SMT pairs (0,4) (1,5)
+// (2,6) (3,7).
+const interruptsBefore = `           CPU0       CPU1       CPU2       CPU3       CPU4       CPU5       CPU6       CPU7
+  4:       3811          0        183          0          0          0          0          0  IR-IO-APIC    4-edge      ttyS0
+ 24:    1000000     500000          0          0          0          0          0          0  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+ 25:     100000     100000     100000     100000          0          0          0          0  IR-PCI-MSIX-0000:03:00.0  1-edge  nvme0q1
+ 26:          0          0          0          0          0          0       2000          0  IR-PCI-MSIX-0000:03:00.0  2-edge  nvme0q2
+ 40:      40000          0          0          0          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  0-edge  ice-0000:13:00.0:misc
+ 41:          0    2500000          0          0          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  1-edge  ice-eth0-TxRx-0
+ 42:          0          0    2400000          0          0       7000          0          0  IR-PCI-MSIX-0000:13:00.0  2-edge  ice-eth0-TxRx-1
+ 50:          0          0          0          0          0          0          0          0  IR-PCI-MSI-0000:00:14.0  0-edge  xhci_hcd
+NMI:          0          0          0          0          0          0          0          0   Non-maskable interrupts
+LOC: 3104118942   92641875   81234567   80123456        849        850        844        847   Local timer interrupts
+RES:    4800000    5000000    4100000    3900000          1          1          1          2   Rescheduling interrupts
+CAL:    2200000    2300000    2100000    2000000      18300      18300      18300      18300   Function call interrupts
+ERR:          0
+`
+
+const interruptsAfter = `           CPU0       CPU1       CPU2       CPU3       CPU4       CPU5       CPU6       CPU7
+  4:       3811          0        183          0          0          0          0          0  IR-IO-APIC    4-edge      ttyS0
+ 24:    1000400     500000          0          0          0          0          0          0  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+ 25:     100000     100100     100000     100600          0          0          0          0  IR-PCI-MSIX-0000:03:00.0  1-edge  nvme0q1
+ 26:          0          0          0          0          0          0       2000          0  IR-PCI-MSIX-0000:03:00.0  2-edge  nvme0q2
+ 40:      40002          0          0          0          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  0-edge  ice-0000:13:00.0:misc
+ 41:          0    2530000          0          0          0          0          0          0  IR-PCI-MSIX-0000:13:00.0  1-edge  ice-eth0-TxRx-0
+ 42:          0          0    2402000          0          0       7250          0          0  IR-PCI-MSIX-0000:13:00.0  2-edge  ice-eth0-TxRx-1
+ 50:          0          0          0          0          0          0          0          0  IR-PCI-MSI-0000:00:14.0  0-edge  xhci_hcd
+NMI:          0          0          0          0          0          0          0          0   Non-maskable interrupts
+LOC: 3104120942   92643875   81236567   80125456        849        850        846        847   Local timer interrupts
+RES:    4800100    5000300    4100050    3900020          1          1          1          2   Rescheduling interrupts
+CAL:    2200010    2300010    2100010    2000010      18300      18304      18300      18300   Function call interrupts
+ERR:          0
+`
+
+func testInfo() *sysinfo.Info {
+	info := sysinfo.Offline([]int{0, 1, 2, 3, 4, 5, 6, 7}, "6.12.0-test")
+	info.Realtime = true
+	info.Isolcpus = cpuset.ParseList("4-7")
+	info.NohzFull = cpuset.ParseList("4-7")
+	info.RcuNocbs = cpuset.ParseList("4-6")
+	info.IrqAffinity = cpuset.ParseList("0-3")
+	info.DefaultAff = cpuset.ParseMask("0f")
+	info.NodeCPUs = map[int]cpuset.Set{0: cpuset.ParseList("0-1,4-5"), 1: cpuset.ParseList("2-3,6-7")}
+	for cpu := 0; cpu < 8; cpu++ {
+		info.CPUNode[cpu] = (cpu % 4) / 2
+		info.CoreID[cpu] = cpu % 4
+		sib := cpuset.New()
+		sib.Add((cpu + 4) % 8)
+		info.Sibling[cpu] = sib
+	}
+	return info
+}
+
+func testSample(t *testing.T, text string, at time.Duration) model.Sample {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "interrupts")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := irq.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	affinity := map[string][2]string{ // effective, requested
+		"4":  {"0", "0-3"},
+		"24": {"0", "0"},
+		"25": {"3", "0-3"},
+		"26": {"6", "6"}, // managed queue pinned to an isolated CPU
+		"40": {"0", "0-3"},
+		"41": {"1", "0-3"},
+		"42": {"5", "0-7"}, // steerable, firing on an isolated CPU
+		"50": {"4", "0-7"}, // reaches an isolated CPU but idle
+	}
+	for name, aff := range affinity {
+		q := snap.Lookup(name)
+		q.EffAff = cpuset.ParseList(aff[0])
+		q.SMPAff = cpuset.ParseList(aff[1])
+	}
+	return model.Sample{Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(at), Snap: snap}
+}
+
+// rateView is a frame with rates (two samples 2s apart); totalView is a
+// first frame with lifetime totals only.
+func rateView(t *testing.T) model.View {
+	t.Helper()
+	return model.Build(testInfo(), testSample(t, interruptsBefore, 0), testSample(t, interruptsAfter, 2*time.Second))
+}
+
+func totalView(t *testing.T) model.View {
+	t.Helper()
+	return model.Build(testInfo(), model.Sample{}, testSample(t, interruptsAfter, 0))
+}
+
+func TestFrameGolden(t *testing.T) {
+	cases := []struct {
+		golden string
+		opt    Options
+		rates  bool
+	}{
+		{"all-rates.golden", Options{View: "all", Width: 120}, true},
+		{"all-totals.golden", Options{View: "all", Width: 120}, false},
+		{"category.golden", Options{View: "category", Width: 100}, true},
+		{"category-filter.golden", Options{View: "category", Width: 100, Filter: map[string]bool{"ice": true, "nvme-queue": true}}, true},
+		{"core.golden", Options{View: "core", Width: 120}, true},
+		{"core-narrow.golden", Options{View: "core", Width: 60, NoZero: true}, false},
+		{"core-columns.golden", Options{View: "core", Width: 120, Columns: 2}, true},
+		{"core-columns-nobar.golden", Options{View: "core", Width: 100, Columns: 2, CPUFilter: cpuset.ParseList("0-2,6")}, false},
+		{"core-auto-columns.golden", Options{View: "core", Width: 160, Height: 12}, true},
+		{"irq.golden", Options{View: "irq", Width: 120}, true},
+		{"irq-top.golden", Options{View: "irq", Width: 80, Top: 3, NoZero: true}, false},
+		{"irq-cpu.golden", Options{View: "irq", Width: 120, CPUFilter: cpuset.ParseList("4-7"), NoTrunc: true}, true},
+		{"ipi-rates.golden", Options{View: "ipi", Width: 120}, true},
+		{"ipi-totals.golden", Options{View: "ipi", Width: 120, NoZero: true}, false},
+		{"ipi-wrapped.golden", Options{View: "ipi", Width: 52}, false},
+		{"ipi-cpu.golden", Options{View: "ipi", Width: 120, CPUFilter: cpuset.ParseList("4-7")}, true},
+		{"isolation-rates.golden", Options{View: "isolation", Width: 120}, true},
+		{"isolation-totals.golden", Options{View: "isol", Width: 120, Top: 2}, false},
+	}
+	for _, c := range cases {
+		v := totalView(t)
+		if c.rates {
+			v = rateView(t)
+		}
+		got := New(testInfo(), c.opt).Frame(v)
+		checkGolden(t, c.golden, []byte(got))
+	}
+}
+
+var ansiRe = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// Colour must only add escape sequences: with them stripped, every view is
+// identical to its plain rendering, so padding never counts invisible bytes.
+func TestColorDoesNotChangeLayout(t *testing.T) {
+	for _, view := range []string{"all", "category", "core", "irq", "ipi", "isolation"} {
+		for _, columns := range []int{1, 2} {
+			for _, v := range []model.View{rateView(t), totalView(t)} {
+				opt := Options{View: view, Width: 120, Columns: columns}
+				plain := New(testInfo(), opt).Frame(v)
+				opt.Color = true
+				colored := New(testInfo(), opt).Frame(v)
+				if colored == plain {
+					t.Errorf("view %s: Color had no effect", view)
+				}
+				if stripped := ansiRe.ReplaceAllString(colored, ""); stripped != plain {
+					t.Errorf("view %s, columns %d: colored output differs after stripping escapes\n--- colored ---\n%s\n--- plain ---\n%s",
+						view, columns, stripped, plain)
+				}
+			}
+		}
+	}
+}
+
+func TestIsolationWithoutIsolcpus(t *testing.T) {
+	info := sysinfo.Offline([]int{0, 1, 2, 3, 4, 5, 6, 7}, "6.12.0-test")
+	v := model.Build(info, model.Sample{}, testSample(t, interruptsAfter, 0))
+	out := New(info, Options{View: "isolation"}).Frame(v)
+	if !strings.Contains(out, "no isolcpus= configured") {
+		t.Errorf("missing 'no isolcpus' note:\n%s", out)
+	}
+}
+
+func TestCatIncluded(t *testing.T) {
+	r := New(testInfo(), Options{Filter: map[string]bool{"ice": true, "iavf-mbx": true}})
+	cases := map[string]bool{
+		"ice":           true,
+		"ice-queue":     true,
+		"ice-ctrl-txrx": true,
+		"iavf-mbx":      true,
+		"iavf-queue":    false,
+		"nvme-queue":    false,
+		"kernel":        false,
+	}
+	for name, want := range cases {
+		if got := r.catIncluded(name); got != want {
+			t.Errorf("catIncluded(%q) = %v, want %v", name, got, want)
+		}
+	}
+	if all := New(testInfo(), Options{}); !all.catIncluded("anything") {
+		t.Error("no filter must include every category")
+	}
+}
+
+func TestAutoCols(t *testing.T) {
+	cases := []struct {
+		view          string
+		width, height int
+		cpus          int
+		want          int
+	}{
+		{"core", 200, 0, 144, 1},  // unknown height: single column
+		{"core", 200, 50, 8, 1},   // fits
+		{"core", 200, 50, 144, 4}, // 42 usable rows
+		{"core", 100, 50, 144, 2}, // only two 44-column cells fit
+		{"core", 40, 50, 144, 1},  // too narrow to fold at all
+		{"core", 400, 10, 144, 6}, // capped at 6
+		{"all", 200, 50, 144, 4},  // categories block leaves 14 rows -> capped by width
+		{"core", 200, 50, 0, 1},
+	}
+	for _, c := range cases {
+		r := New(testInfo(), Options{View: c.view, Width: c.width, Height: c.height})
+		if got := r.autoCols(c.cpus); got != c.want {
+			t.Errorf("autoCols(view=%s width=%d height=%d cpus=%d) = %d, want %d",
+				c.view, c.width, c.height, c.cpus, got, c.want)
+		}
+	}
+}
+
+func TestJSONGolden(t *testing.T) {
+	out, err := JSON(testInfo(), rateView(t), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "view.golden.json", append(out, '\n'))
+
+	var decoded map[string]any
+	if err := json.Unmarshal(out, &decoded); err != nil {
+		t.Fatalf("not valid JSON: %v", err)
+	}
+	if decoded["has_rate"] != true || decoded["interval_sec"] != 2.0 || decoded["isolcpus"] != "4-7" {
+		t.Errorf("has_rate/interval_sec/isolcpus = %v/%v/%v", decoded["has_rate"], decoded["interval_sec"], decoded["isolcpus"])
+	}
+	if n := len(decoded["irqs"].([]any)); n != 13 {
+		t.Errorf("got %d irqs, want 13", n)
+	}
+
+	// The per-IRQ array is only emitted on request.
+	out, err = JSON(testInfo(), rateView(t), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(out, []byte(`"irqs"`)) {
+		t.Error("irqs present although not requested")
+	}
+}
