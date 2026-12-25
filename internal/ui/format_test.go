@@ -106,6 +106,14 @@ func TestPad(t *testing.T) {
 	if padRight("", 0) != "" || padLeft("", 0) != "" {
 		t.Error("zero width must give an empty string")
 	}
+	// Width is counted in characters: a truncated cell ends in a 3-byte
+	// ellipsis and must still be padded to the full column.
+	if got := padRight("0-35,7…", 10); got != "0-35,7…   " {
+		t.Errorf("padRight with ellipsis = %q", got)
+	}
+	if got := padLeft("µs", 4); got != "  µs" {
+		t.Errorf("padLeft multi-byte = %q", got)
+	}
 }
 
 func TestTrunc(t *testing.T) {
@@ -122,9 +130,17 @@ func TestTrunc(t *testing.T) {
 		{"abcdef", 0, ""},
 		{"abcdef", -3, ""},
 		{"", 5, ""},
+		// Multi-byte text is cut between characters, never inside one.
+		{"ünïcödé-driver", 20, "ünïcödé-driver"},
+		{"ünïcödé-driver", 14, "ünïcödé-driver"},
+		{"ünïcödé-driver", 6, "ünïcö…"},
+		{"ünïcödé-driver", 1, "ü"},
 	}
 	for _, c := range cases {
 		got := trunc(c.in, c.w)
+		if !utf8.ValidString(got) {
+			t.Errorf("trunc(%q, %d) = %q is not valid UTF-8", c.in, c.w, got)
+		}
 		if got != c.want {
 			t.Errorf("trunc(%q, %d) = %q, want %q", c.in, c.w, got, c.want)
 		}

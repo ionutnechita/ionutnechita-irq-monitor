@@ -3,6 +3,7 @@ package ui
 import (
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // ANSI color helpers. All are no-ops when the renderer has color disabled;
@@ -82,33 +83,37 @@ func rate(r float64) string {
 }
 
 // padRight left-justifies s into width w (no truncation shorter than s).
+// Widths are counted in characters, not bytes.
 func padRight(s string, w int) string {
-	if len(s) >= w {
+	n := utf8.RuneCountInString(s)
+	if n >= w {
 		return s
 	}
-	return s + strings.Repeat(" ", w-len(s))
+	return s + strings.Repeat(" ", w-n)
 }
 
 // padLeft right-justifies s into width w.
 func padLeft(s string, w int) string {
-	if len(s) >= w {
+	n := utf8.RuneCountInString(s)
+	if n >= w {
 		return s
 	}
-	return strings.Repeat(" ", w-len(s)) + s
+	return strings.Repeat(" ", w-n) + s
 }
 
-// trunc clamps s to at most w runes, adding an ellipsis when cut.
+// trunc clamps s to at most w characters, adding an ellipsis when cut.
 func trunc(s string, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	if len(s) <= w {
+	if utf8.RuneCountInString(s) <= w {
 		return s
 	}
+	runes := []rune(s)
 	if w <= 1 {
-		return s[:w]
+		return string(runes[:w])
 	}
-	return s[:w-1] + "…"
+	return string(runes[:w-1]) + "…"
 }
 
 // bar renders a proportional bar of the given cell width using block glyphs.
