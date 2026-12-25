@@ -157,3 +157,23 @@ IPI0:      1200       1300       Rescheduling interrupts
 		t.Errorf("IPI0 = %+v", q)
 	}
 }
+
+// A capture copied from a terminal often carries the shell prompt around it.
+// Lines that have a colon but no counts are not interrupt rows.
+func TestParseIgnoresNonRows(t *testing.T) {
+	s := parseString(t, `[root@host:~]# cat /proc/interrupts
+           CPU0       CPU1
+  4:       3811          0  IR-IO-APIC    4-edge      ttyS0
+
+LOC:        100        200   Local timer interrupts
+[root@host:~]# echo done: ok
+root@host:~#
+`)
+	if len(s.IRQs) != 2 {
+		names := []string{}
+		for _, q := range s.IRQs {
+			names = append(names, q.Name)
+		}
+		t.Fatalf("got rows %q, want only 4 and LOC", names)
+	}
+}

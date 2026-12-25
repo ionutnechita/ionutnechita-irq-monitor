@@ -155,7 +155,7 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 		return nil
 	}
 	label := strings.TrimSpace(line[:colon])
-	if label == "" {
+	if label == "" || strings.ContainsAny(label, " \t") {
 		return nil
 	}
 	fields := strings.Fields(line[colon+1:])
@@ -178,6 +178,13 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 		i++
 	}
 	rest := fields[i:]
+
+	// Every row of the table has at least one count. A line without any is
+	// something else that happens to contain a colon, such as a shell prompt
+	// pasted along with the capture.
+	if len(q.Counts) == 0 {
+		return nil
+	}
 
 	if q.Special {
 		q.Chip = "kernel"
