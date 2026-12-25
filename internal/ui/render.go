@@ -537,7 +537,8 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 			rate: v.IRQRate[q.Name], total: q.Total,
 		})
 	}
-	sort.Slice(rows, func(a, c int) bool {
+	// Stable, so rows that tie keep their /proc/interrupts order.
+	sort.SliceStable(rows, func(a, c int) bool {
 		if v.HasRate && rows[a].rate != rows[c].rate {
 			return rows[a].rate > rows[c].rate
 		}

@@ -233,7 +233,9 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			cats[i].Rate = float64(cats[i].Delta) / dt
 		}
 	}
-	sort.Slice(cats, func(a, b int) bool {
+	// Stable, so categories that tie (typically the idle ones) keep their
+	// /proc/interrupts order instead of swapping places between frames.
+	sort.SliceStable(cats, func(a, b int) bool {
 		if v.HasRate && cats[a].Rate != cats[b].Rate {
 			return cats[a].Rate > cats[b].Rate
 		}

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -330,5 +331,30 @@ func TestBuildHotCPUAcrossIRQs(t *testing.T) {
 	// CPU3 took 35000 over two IRQs, more than CPU1's 30000 from one.
 	if got := category(t, v, "ice-queue").HotCPU; got != 3 {
 		t.Errorf("HotCPU = %d, want 3", got)
+	}
+}
+
+// Categories with equal activity keep the order of /proc/interrupts, so
+// idle rows do not move around between frames of the live view.
+func TestBuildCategoryOrderIsStable(t *testing.T) {
+	text := "           CPU0\n"
+	byTotal := map[int][]string{}
+	for i := 0; i < 60; i++ {
+		name := fmt.Sprintf("dev%02d", i)
+		total := (i * 7) % 3 // three groups of tied categories, interleaved
+		text += fmt.Sprintf("%3d: %10d  IO-APIC  1-edge  %s\n", i+1, total, name)
+		byTotal[total] = append(byTotal[total], name)
+	}
+	want := append(append(byTotal[2], byTotal[1]...), byTotal[0]...)
+
+	cur := sample(t, 0, text)
+	v := Build(infoFor(cur), Sample{}, cur)
+	if len(v.Categories) != len(want) {
+		t.Fatalf("got %d categories, want %d", len(v.Categories), len(want))
+	}
+	for i, c := range v.Categories {
+		if c.Name != want[i] {
+			t.Fatalf("category %d = %q, want %q (tied categories were reordered)", i, c.Name, want[i])
+		}
 	}
 }
