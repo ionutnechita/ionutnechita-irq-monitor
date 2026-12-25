@@ -194,12 +194,25 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 	if len(rest) > 1 {
 		q.HWIRQ = rest[1]
 	}
-	if len(rest) > 2 {
+	actions := 2
+	// x86 prints hwirq and trigger as one token ("2-edge"); architectures
+	// built with GENERIC_IRQ_SHOW_LEVEL (arm64, riscv, ...) print them as two
+	// ("27 Level"). Keep the trigger with the hwirq, not with the action.
+	if len(rest) > 2 && isNumber(rest[1]) && (rest[2] == "Level" || rest[2] == "Edge") {
+		q.HWIRQ = rest[1] + " " + rest[2]
+		actions = 3
+	}
+	if len(rest) > actions {
 		// Actions may be comma-separated within the remaining text.
-		q.Actions = splitActions(strings.Join(rest[2:], " "))
+		q.Actions = splitActions(strings.Join(rest[actions:], " "))
 	}
 	q.Category = Categorize(q.Chip, q.Actions, sysfs)
 	return q
+}
+
+func isNumber(s string) bool {
+	_, err := strconv.ParseUint(s, 10, 64)
+	return err == nil
 }
 
 func splitActions(s string) []string {

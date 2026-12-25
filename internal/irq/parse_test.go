@@ -123,3 +123,37 @@ LOC: 18446744073709551615 4294967296   Local timer interrupts
 		t.Errorf("LOC = %+v", q)
 	}
 }
+
+// On arm64 (GIC) the hwirq number and the trigger type are separate columns,
+// unlike the "2-edge" form on x86. The trigger must not become the action.
+func TestParseGICRows(t *testing.T) {
+	s := parseString(t, `           CPU0       CPU1
+ 11:      51234      49876     GICv3  27 Level     arch_timer
+ 14:          0          0     GICv3  23 Level     arm-pmu
+ 23:        310          0     GICv3 104 Edge      xhci-hcd:usb1
+ 40:          0          0   ITS-MSI 524288 Edge      nvme0q0
+IPI0:      1200       1300       Rescheduling interrupts
+`)
+	rows := []struct {
+		key, chip, hwirq, action, category string
+	}{
+		{"11", "GICv3", "27 Level", "arch_timer", "arch_timer"},
+		{"14", "GICv3", "23 Level", "arm-pmu", "arm"},
+		{"23", "GICv3", "104 Edge", "xhci-hcd:usb1", "xhci"},
+		{"40", "ITS-MSI", "524288 Edge", "nvme0q0", "nvme-queue"},
+	}
+	for _, want := range rows {
+		q := s.Lookup(want.key)
+		if q == nil {
+			t.Errorf("IRQ %q not found", want.key)
+			continue
+		}
+		if q.Chip != want.chip || q.HWIRQ != want.hwirq || q.ActionStr() != want.action || q.Category != want.category {
+			t.Errorf("IRQ %q chip/hwirq/action/category = %q/%q/%q/%q, want %q/%q/%q/%q", want.key,
+				q.Chip, q.HWIRQ, q.ActionStr(), q.Category, want.chip, want.hwirq, want.action, want.category)
+		}
+	}
+	if q := s.Lookup("IPI0"); q == nil || !q.Special || q.Total != 2500 || q.ActionStr() != "Rescheduling interrupts" {
+		t.Errorf("IPI0 = %+v", q)
+	}
+}
