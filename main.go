@@ -46,10 +46,16 @@ func main() {
 		os.Exit(2)
 	}
 
+	cpuFilter, err := parseCPUList(*cpuStr)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "irq-monitor: invalid --cpu %q: %v\n", *cpuStr, err)
+		os.Exit(2)
+	}
+
 	opt := ui.Options{
 		View:      *view,
 		Filter:    parseFilter(*filterStr),
-		CPUFilter: cpuset.ParseList(*cpuStr),
+		CPUFilter: cpuFilter,
 		Top:       *top,
 		NoZero:    *noZero,
 		NoTrunc:   *noTrunc,
@@ -164,6 +170,24 @@ func validView(v string) bool {
 		return true
 	}
 	return false
+}
+
+// parseCPUList parses the --cpu value. Unlike the lenient parsing of kernel
+// files, every part must be a valid CPU or range: a typo would otherwise
+// yield an empty set, which means "no filter", and silently show all CPUs.
+func parseCPUList(s string) (cpuset.Set, error) {
+	out := cpuset.New()
+	if strings.TrimSpace(s) == "" {
+		return out, nil
+	}
+	for _, part := range strings.Split(s, ",") {
+		set := cpuset.ParseList(part)
+		if set.Empty() {
+			return cpuset.New(), fmt.Errorf("%q is not a CPU number or range (want e.g. 12-14,0)", strings.TrimSpace(part))
+		}
+		out = out.Union(set)
+	}
+	return out, nil
 }
 
 func parseFilter(s string) map[string]bool {
