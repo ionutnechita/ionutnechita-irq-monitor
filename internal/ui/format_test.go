@@ -125,7 +125,7 @@ func TestBar(t *testing.T) {
 		{100, 100, 4, "████"},
 		{250, 100, 4, "████"}, // clamped to full
 		{50, 100, 4, "██  "},
-		{20, 100, 2, "▌ "}, // partial cells round up to the next eighth
+		{20, 100, 2, "▌ "},   // partial cells round up to the next eighth
 		{1, 1000, 4, "▏   "}, // anything non-zero is visible
 		{10, 100, 0, ""},
 		{10, 100, -2, ""},
