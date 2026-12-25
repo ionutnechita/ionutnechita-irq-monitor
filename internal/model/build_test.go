@@ -1,0 +1,236 @@
+package model
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/IonutNechita/irq-monitor/internal/cpuset"
+	"github.com/IonutNechita/irq-monitor/internal/irq"
+	"github.com/IonutNechita/irq-monitor/internal/sysinfo"
+)
+
+var t0 = time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+
+// sample parses text as a /proc/interrupts capture taken at t0+offset.
+func sample(t *testing.T, offset time.Duration, text string) Sample {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "interrupts")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := irq.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return Sample{Time: t0.Add(offset), Snap: snap}
+}
+
+func infoFor(s Sample) *sysinfo.Info {
+	return sysinfo.Offline(s.Snap.CPUList, "test")
+}
+
+func category(t *testing.T, v View, name string) CategoryStat {
+	t.Helper()
+	for _, c := range v.Categories {
+		if c.Name == name {
+			return c
+		}
+	}
+	t.Fatalf("category %q not found in %+v", name, v.Categories)
+	return CategoryStat{}
+}
+
+func ipi(t *testing.T, v View, name string) IPIStat {
+	t.Helper()
+	for _, s := range v.IPIs {
+		if s.Name == name {
+			return s
+		}
+	}
+	t.Fatalf("IPI row %q not found", name)
+	return IPIStat{}
+}
+
+const before = `           CPU0       CPU1       CPU2       CPU3
+ 24:       1000        500          0          0  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+ 25:        100        100        100        100  IR-PCI-MSIX-0000:03:00.0  1-edge  nvme0q1
+ 40:         10          0          0          0  IR-PCI-MSIX-0000:13:00.0  0-edge  ice-eth0-TxRx-0
+LOC:       5000       6000       7000       8000   Local timer interrupts
+ERR:          0
+`
+
+const after = `           CPU0       CPU1       CPU2       CPU3
+ 24:       1200        500          0          0  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+ 25:        100        150        100        400  IR-PCI-MSIX-0000:03:00.0  1-edge  nvme0q1
+ 40:         10          0          0          0  IR-PCI-MSIX-0000:13:00.0  0-edge  ice-eth0-TxRx-0
+LOC:       5100       6200       7300       8400   Local timer interrupts
+ERR:          0
+`
+
+// The first frame has nothing to compare against: totals only, no rates.
+func TestBuildFirstSample(t *testing.T) {
+	cur := sample(t, 0, before)
+	v := Build(infoFor(cur), Sample{}, cur)
+
+	if v.HasRate || v.Interval != 0 || v.GrandRate != 0 {
+		t.Errorf("HasRate/Interval/GrandRate = %v/%v/%v on the first sample", v.HasRate, v.Interval, v.GrandRate)
+	}
+	if len(v.IRQRate) != 0 {
+		t.Errorf("IRQRate = %v, want empty", v.IRQRate)
+	}
+	if v.TotalIRQs != 5 || v.GrandTotal != 1500+400+10+26000 {
+		t.Errorf("TotalIRQs/GrandTotal = %d/%d", v.TotalIRQs, v.GrandTotal)
+	}
+
+	nvme := category(t, v, "nvme-queue")
+	if nvme.NumIRQs != 2 || nvme.Total != 1900 || nvme.Delta != 0 || nvme.Rate != 0 || nvme.HotCPU != -1 {
+		t.Errorf("nvme-queue = %+v", nvme)
+	}
+	// Without rates the categories are ordered by lifetime total.
+	if v.Categories[0].Name != "kernel" || v.Categories[1].Name != "nvme-queue" || v.Categories[2].Name != "ice-queue" {
+		t.Errorf("category order = %+v", v.Categories)
+	}
+
+	wantTotals := []uint64{6110, 6600, 7100, 8100}
+	wantActive := []int{4, 3, 2, 2}
+	for i, c := range v.Cores {
+		if c.CPU != i || c.Total != wantTotals[i] || c.ActiveIRQs != wantActive[i] || c.Rate != 0 {
+			t.Errorf("core %d = %+v", i, c)
+		}
+	}
+
+	loc := ipi(t, v, "LOC")
+	if loc.Total != 26000 || loc.Desc != "Local timer interrupts" || loc.Rate != 0 {
+		t.Errorf("LOC = %+v", loc)
+	}
+	if len(v.IPIs) != 2 {
+		t.Errorf("got %d IPI rows, want LOC and ERR", len(v.IPIs))
+	}
+}
+
+func TestBuildRates(t *testing.T) {
+	prev := sample(t, 0, before)
+	cur := sample(t, 2*time.Second, after)
+	v := Build(infoFor(cur), prev, cur)
+
+	if !v.HasRate || v.Interval != 2*time.Second {
+		t.Fatalf("HasRate/Interval = %v/%v", v.HasRate, v.Interval)
+	}
+	wantIRQ := map[string]float64{"24": 100, "25": 175, "40": 0, "LOC": 500, "ERR": 0}
+	for name, want := range wantIRQ {
+		if got := v.IRQRate[name]; got != want {
+			t.Errorf("IRQRate[%s] = %v, want %v", name, got, want)
+		}
+	}
+
+	nvme := category(t, v, "nvme-queue")
+	if nvme.Delta != 550 || nvme.Rate != 275 {
+		t.Errorf("nvme-queue delta/rate = %d/%v", nvme.Delta, nvme.Rate)
+	}
+	// IRQ 25 gained 300 on CPU3, more than IRQ 24's 200 on CPU0.
+	if nvme.HotCPU != 3 {
+		t.Errorf("nvme-queue HotCPU = %d, want 3", nvme.HotCPU)
+	}
+	if ice := category(t, v, "ice-queue"); ice.Rate != 0 || ice.HotCPU != -1 {
+		t.Errorf("idle category = %+v", ice)
+	}
+	// With rates the busiest category comes first.
+	if v.Categories[0].Name != "kernel" || v.Categories[1].Name != "nvme-queue" {
+		t.Errorf("category order = %+v", v.Categories)
+	}
+
+	wantCore := []float64{150, 125, 150, 350}
+	var sum float64
+	for i, c := range v.Cores {
+		if c.Rate != wantCore[i] {
+			t.Errorf("core %d rate = %v, want %v", i, c.Rate, wantCore[i])
+		}
+		sum += wantCore[i]
+	}
+	if v.GrandRate != sum {
+		t.Errorf("GrandRate = %v, want %v", v.GrandRate, sum)
+	}
+
+	loc := ipi(t, v, "LOC")
+	wantLOC := []float64{50, 100, 150, 200}
+	for i, want := range wantLOC {
+		if loc.PerCPURate[i] != want {
+			t.Errorf("LOC CPU%d rate = %v, want %v", i, loc.PerCPURate[i], want)
+		}
+	}
+	if loc.Rate != 500 {
+		t.Errorf("LOC rate = %v", loc.Rate)
+	}
+}
+
+// Two samples with the same timestamp must not divide by zero.
+func TestBuildZeroInterval(t *testing.T) {
+	prev := sample(t, 0, before)
+	cur := sample(t, 0, after)
+	v := Build(infoFor(cur), prev, cur)
+	if v.HasRate || v.GrandRate != 0 || len(v.IRQRate) != 0 {
+		t.Errorf("HasRate/GrandRate/IRQRate = %v/%v/%v", v.HasRate, v.GrandRate, v.IRQRate)
+	}
+	for _, c := range v.Cores {
+		if c.Rate != 0 {
+			t.Errorf("core %d rate = %v", c.CPU, c.Rate)
+		}
+	}
+}
+
+// A counter that went backwards (driver reload re-using the IRQ number)
+// contributes nothing for that interval rather than a huge wrapped delta.
+func TestBuildCounterReset(t *testing.T) {
+	prev := sample(t, 0, `           CPU0       CPU1
+ 24:       9000       9000  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+`)
+	cur := sample(t, time.Second, `           CPU0       CPU1
+ 24:          5       9100  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+`)
+	v := Build(infoFor(cur), prev, cur)
+	if got := v.IRQRate["24"]; got != 100 {
+		t.Errorf("IRQRate = %v, want 100 (CPU1 only)", got)
+	}
+	if v.Cores[0].Rate != 0 || v.Cores[1].Rate != 100 {
+		t.Errorf("core rates = %v, %v", v.Cores[0].Rate, v.Cores[1].Rate)
+	}
+}
+
+// An IRQ that was not present in the previous sample has no baseline, so its
+// lifetime count is not reported as a burst.
+func TestBuildNewIRQ(t *testing.T) {
+	prev := sample(t, 0, `           CPU0       CPU1
+ 24:        100        100  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+`)
+	cur := sample(t, time.Second, `           CPU0       CPU1
+ 24:        110        100  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+ 99:      50000      60000  IR-PCI-MSIX-0000:13:00.0  0-edge  ice-eth0-TxRx-0
+`)
+	v := Build(infoFor(cur), prev, cur)
+	if got := v.IRQRate["99"]; got != 0 {
+		t.Errorf("new IRQ rate = %v, want 0", got)
+	}
+	if v.GrandRate != 10 {
+		t.Errorf("GrandRate = %v, want 10", v.GrandRate)
+	}
+}
+
+func TestBuildAffinityCounts(t *testing.T) {
+	cur := sample(t, 0, before)
+	cur.Snap.Lookup("24").EffAff = cpuset.ParseList("0")
+	cur.Snap.Lookup("25").EffAff = cpuset.ParseList("3")
+	cur.Snap.Lookup("40").EffAff = cpuset.ParseList("0,2")
+	v := Build(infoFor(cur), Sample{}, cur)
+
+	wantAff := []int{2, 0, 1, 1}
+	for i, c := range v.Cores {
+		if c.AffIRQs != wantAff[i] {
+			t.Errorf("core %d AffIRQs = %d, want %d", i, c.AffIRQs, wantAff[i])
+		}
+	}
+	if got := category(t, v, "nvme-queue").EffCPUs.String(); got != "0,3" {
+		t.Errorf("nvme-queue EffCPUs = %s", got)
+	}
+}
