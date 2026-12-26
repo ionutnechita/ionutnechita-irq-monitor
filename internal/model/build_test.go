@@ -415,3 +415,52 @@ func TestBuildSystemWideCounters(t *testing.T) {
 		}
 	}
 }
+
+// A row that the kernel wrote for another set of CPUs than the header (a CPU
+// went on- or offline during the read) has no per-CPU values: it counts for
+// its category and the total, but gives no rate, neither in this frame nor
+// as the baseline of the next one.
+func TestBuildRaggedRow(t *testing.T) {
+	aligned := `           CPU0       CPU1       CPU2       CPU3
+ 24:        100        200        300        400  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       1000       2000       3000       4000   Local timer interrupts
+`
+	// CPU1 went offline after the header was written.
+	ragged := `           CPU0       CPU1       CPU2       CPU3
+ 24:        110        310        410  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       1010       3010       4010   Local timer interrupts
+`
+	later := `           CPU0       CPU2       CPU3
+ 24:        120        320        420  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       1020       3020       4020   Local timer interrupts
+`
+	first := sample(t, 0, aligned)
+	second := sample(t, time.Second, ragged)
+	third := sample(t, 2*time.Second, later)
+
+	for name, v := range map[string]View{
+		"ragged frame":       Build(infoFor(second), first, second),
+		"frame after ragged": Build(infoFor(third), second, third),
+	} {
+		if v.GrandRate != 0 || v.IRQRate["24"] != 0 || ipi(t, v, "LOC").Rate != 0 {
+			t.Errorf("%s: rates grand/24/LOC = %v/%v/%v, want none", name, v.GrandRate, v.IRQRate["24"], ipi(t, v, "LOC").Rate)
+		}
+		for _, c := range v.Cores {
+			if c.Rate != 0 {
+				t.Errorf("%s: CPU%d rate = %v, want 0", name, c.CPU, c.Rate)
+			}
+		}
+	}
+	v := Build(infoFor(second), first, second)
+	if v.GrandTotal != 830+8030 || category(t, v, "nvme-queue").Total != 830 {
+		t.Errorf("totals = %d, %d", v.GrandTotal, category(t, v, "nvme-queue").Total)
+	}
+	if loc := ipi(t, v, "LOC"); loc.SystemWide || len(loc.PerCPU) != 0 {
+		t.Errorf("LOC SystemWide/PerCPU = %v/%v", loc.SystemWide, loc.PerCPU)
+	}
+	for _, c := range v.Cores {
+		if c.Total != 0 {
+			t.Errorf("CPU%d total = %d: a ragged row was assigned to CPUs", c.CPU, c.Total)
+		}
+	}
+}

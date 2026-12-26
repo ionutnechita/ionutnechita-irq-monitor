@@ -740,6 +740,12 @@ func (r *Renderer) ipis(b *strings.Builder, v model.View) {
 				b.WriteString(r.c(gray, " system-wide, not per CPU") + "\n")
 				continue
 			}
+			if ipi.Ragged {
+				// Read while a CPU went on- or offline: the counts of
+				// the row do not match the CPU columns.
+				b.WriteString(r.c(gray, " per-CPU counts unknown (CPU hotplug)") + "\n")
+				continue
+			}
 			for _, i := range chunk {
 				var s string
 				if v.HasRate {

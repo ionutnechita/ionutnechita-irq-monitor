@@ -22,16 +22,22 @@ type IRQ struct {
 	// (ERR, MIS) instead of one per CPU. Counts then holds that single value,
 	// which belongs to no CPU although it is printed in the first column.
 	SystemWide bool
-	Chip       string // controller, e.g. "IR-PCI-MSIX-0000:03:00.0"
-	HWIRQ      string // hwirq + trigger, e.g. "1-edge"
-	Actions    []string
-	Category   string
-	Counts     []uint64 // per-column counts, aligned with Snapshot.CPUList
-	Total      uint64
-	SMPAff     cpuset.Set // /proc/irq/N/smp_affinity_list (requested)
-	EffAff     cpuset.Set // /proc/irq/N/effective_affinity_list (actual delivery)
-	Node       int        // /proc/irq/N/node, or -1
-	affLoaded  bool
+	// Ragged marks a per-CPU row with more or fewer counts than the header
+	// has CPU columns. The kernel writes each row for the CPUs online at
+	// that moment, so this happens when a CPU goes on- or offline while the
+	// table is read. Which count belongs to which CPU is then unknown:
+	// Counts is empty and only Total is kept.
+	Ragged    bool
+	Chip      string // controller, e.g. "IR-PCI-MSIX-0000:03:00.0"
+	HWIRQ     string // hwirq + trigger, e.g. "1-edge"
+	Actions   []string
+	Category  string
+	Counts    []uint64 // per-column counts, aligned with Snapshot.CPUList
+	Total     uint64
+	SMPAff    cpuset.Set // /proc/irq/N/smp_affinity_list (requested)
+	EffAff    cpuset.Set // /proc/irq/N/effective_affinity_list (actual delivery)
+	Node      int        // /proc/irq/N/node, or -1
+	affLoaded bool
 }
 
 // ActionStr renders the action list as a comma-joined string.
@@ -41,6 +47,7 @@ func (q *IRQ) ActionStr() string { return strings.Join(q.Actions, ", ") }
 type Snapshot struct {
 	CPUList []int // CPU number for each count column, in order
 	IRQs    []*IRQ
+	Ragged  bool // some row is ragged, see IRQ.Ragged
 	byKey   map[string]*IRQ
 }
 
@@ -68,12 +75,31 @@ func (s *Snapshot) PerCPUTotal() []uint64 {
 // reads the per-IRQ affinity files (skippable for speed on hosts with thousands
 // of IRQs). PCI driver names are resolved from the local sysfs.
 func Read(withAffinity bool) (*Snapshot, error) {
-	f, err := os.Open("/proc/interrupts")
-	if err != nil {
-		return nil, err
+	open := func() (io.ReadCloser, error) { return os.Open("/proc/interrupts") }
+	return readStable(open, readOpts{affinity: withAffinity, sysfs: true})
+}
+
+// readAttempts is how often a live table is read before a ragged one is
+// accepted.
+const readAttempts = 3
+
+// readStable parses the table that open returns. A table with ragged rows
+// was read while a CPU went on- or offline; it is read again, up to
+// readAttempts times in all.
+func readStable(open func() (io.ReadCloser, error), opt readOpts) (*Snapshot, error) {
+	var s *Snapshot
+	for attempt := 0; attempt < readAttempts; attempt++ {
+		f, err := open()
+		if err != nil {
+			return nil, err
+		}
+		s, err = parse(f, opt)
+		f.Close()
+		if err != nil || !s.Ragged {
+			return s, err
+		}
 	}
-	defer f.Close()
-	return parse(f, readOpts{affinity: withAffinity, sysfs: true})
+	return s, nil
 }
 
 // ReadFile parses a /proc/interrupts capture saved from another host. It never
@@ -136,6 +162,7 @@ func parse(r io.Reader, opt readOpts) (*Snapshot, error) {
 		}
 		s.IRQs = append(s.IRQs, q)
 		s.byKey[q.Name] = q
+		s.Ragged = s.Ragged || q.Ragged
 	}
 	return s, sc.Err()
 }
@@ -154,8 +181,9 @@ func parseHeader(line string) []int {
 }
 
 // parseLine parses one data row. The leading label ends at the first ':'.
-// Following that, consecutive integer tokens (capped at nCPU) are per-CPU
-// counts; the remainder is the chip / hwirq / action description.
+// Following that, the consecutive integer tokens are the counts, one per CPU
+// of the header unless the row is system-wide or ragged; the remainder is
+// the chip / hwirq / action description.
 func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 	colon := strings.IndexByte(line, ':')
 	if colon <= 0 {
@@ -175,7 +203,7 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 	}
 
 	i := 0
-	for i < len(fields) && i < nCPU {
+	for i < len(fields) {
 		v, err := strconv.ParseUint(fields[i], 10, 64)
 		if err != nil {
 			break
@@ -194,11 +222,18 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 	}
 
 	if q.Special {
+		// A single count on a host with several CPUs is one for the whole
+		// system. On a single-CPU host only the name tells.
+		q.SystemWide = systemWideRows[label] || (len(q.Counts) == 1 && nCPU > 1)
+	}
+	if !q.SystemWide && len(q.Counts) != nCPU {
+		q.Ragged = true
+		q.Counts = nil
+	}
+
+	if q.Special {
 		q.Chip = "kernel"
 		q.Category = "kernel"
-		// A row with fewer counts than CPUs is a single system-wide count.
-		// On a single-CPU host only the name tells.
-		q.SystemWide = len(q.Counts) < nCPU || systemWideRows[label]
 		if len(rest) > 0 {
 			q.Actions = []string{strings.Join(rest, " ")}
 		}

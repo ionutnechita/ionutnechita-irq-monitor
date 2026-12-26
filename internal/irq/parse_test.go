@@ -1,6 +1,7 @@
 package irq
 
 import (
+	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -201,5 +202,106 @@ func TestParseSystemWideRows(t *testing.T) {
 		if got := s.PerCPUTotal()[0]; got != 5000 {
 			t.Errorf("%d CPUs: CPU 0 total = %d, want 5000", len(s.CPUList), got)
 		}
+	}
+}
+
+// The kernel writes the table row by row, each for the CPUs online at that
+// moment. When a CPU comes online during the read, the rows after that have
+// one count more than the header has columns. The extra count is not the
+// name of the interrupt controller.
+func TestParseRowWithMoreCountsThanCPUs(t *testing.T) {
+	s := parseString(t, `           CPU0       CPU1       CPU2
+ 23:          1          2          3  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+ 24:         10         20         30         40  IR-PCI-MSIX-0000:03:00.0  1-edge  nvme0q1
+LOC:        100        200        300        400   Local timer interrupts
+ERR:          0
+`)
+	q := s.Lookup("24")
+	if q.Chip != "IR-PCI-MSIX-0000:03:00.0" || q.HWIRQ != "1-edge" || q.ActionStr() != "nvme0q1" || q.Category != "nvme-queue" {
+		t.Errorf("IRQ 24 chip/hwirq/action/category = %q/%q/%q/%q", q.Chip, q.HWIRQ, q.ActionStr(), q.Category)
+	}
+	if !q.Ragged || q.Total != 100 || len(q.Counts) != 0 {
+		t.Errorf("IRQ 24 Ragged/Total/Counts = %v/%d/%v, want true/100/none", q.Ragged, q.Total, q.Counts)
+	}
+	loc := s.Lookup("LOC")
+	if loc.ActionStr() != "Local timer interrupts" || !loc.Ragged || loc.SystemWide || loc.Total != 1000 {
+		t.Errorf("LOC = %+v", loc)
+	}
+	if q := s.Lookup("23"); q.Ragged || len(q.Counts) != 3 {
+		t.Errorf("IRQ 23 = %+v", q)
+	}
+	if s.Lookup("ERR").Ragged {
+		t.Error("ERR is ragged")
+	}
+	if !s.Ragged {
+		t.Error("the snapshot is not marked as ragged")
+	}
+	// The ragged rows cannot be assigned to CPUs.
+	if got := s.PerCPUTotal(); !reflect.DeepEqual(got, []uint64{1, 2, 3}) {
+		t.Errorf("PerCPUTotal = %v", got)
+	}
+}
+
+// A CPU that goes offline during the read leaves rows with one count less.
+// Such a row still is a per-CPU row, not a system-wide count, and its counts
+// do not belong to the first CPUs of the header.
+func TestParseRowWithFewerCountsThanCPUs(t *testing.T) {
+	s := parseString(t, `           CPU0       CPU1       CPU2       CPU3
+ 24:         10         20         30  IR-PCI-MSIX-0000:03:00.0  1-edge  nvme0q1
+LOC:        100        200        300   Local timer interrupts
+ERR:          0
+`)
+	for _, name := range []string{"24", "LOC"} {
+		q := s.Lookup(name)
+		if !q.Ragged || q.SystemWide || len(q.Counts) != 0 {
+			t.Errorf("%s Ragged/SystemWide/Counts = %v/%v/%v, want true/false/none", name, q.Ragged, q.SystemWide, q.Counts)
+		}
+	}
+	if s.Lookup("24").Total != 60 || s.Lookup("LOC").Total != 600 {
+		t.Errorf("totals = %d, %d", s.Lookup("24").Total, s.Lookup("LOC").Total)
+	}
+	if q := s.Lookup("ERR"); q.Ragged || !q.SystemWide {
+		t.Errorf("ERR = %+v", q)
+	}
+	if !s.Ragged {
+		t.Error("the snapshot is not marked as ragged")
+	}
+}
+
+func TestParseAlignedSnapshotIsNotRagged(t *testing.T) {
+	s := parseString(t, "           CPU0       CPU1\nLOC:       5000       6000   Local timer interrupts\nERR:          3\n 11:      51234      49876     GICv3  27 Level     arch_timer\n")
+	if s.Ragged {
+		t.Error("the snapshot is marked as ragged")
+	}
+}
+
+// A live read that caught the table while a CPU went on- or offline is
+// taken again.
+func TestReadRetriesARaggedTable(t *testing.T) {
+	texts := []string{
+		"           CPU0       CPU1\nLOC:       5000       6000       7000   Local timer interrupts\n",
+		"           CPU0       CPU1       CPU2\nLOC:       5001       6001       7001   Local timer interrupts\n",
+	}
+	reads := 0
+	s, err := readStable(func() (io.ReadCloser, error) {
+		text := texts[min(reads, len(texts)-1)]
+		reads++
+		return io.NopCloser(strings.NewReader(text)), nil
+	}, readOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 2 || s.Ragged || len(s.CPUList) != 3 || s.Lookup("LOC").Total != 18003 {
+		t.Errorf("reads = %d, snapshot = %+v", reads, s)
+	}
+
+	// A table that stays ragged is returned as it is, not read for ever.
+	reads = 0
+	s, err = readStable(func() (io.ReadCloser, error) {
+		reads++
+		return io.NopCloser(strings.NewReader(texts[0])), nil
+	}, readOpts{})
+	if err != nil || !s.Ragged || reads != readAttempts {
+		t.Errorf("reads = %d, ragged = %v, err = %v", reads, s.Ragged, err)
 	}
 }

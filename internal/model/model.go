@@ -72,6 +72,9 @@ type IPIStat struct {
 	// SystemWide marks a row that is one count for the whole system (ERR,
 	// MIS); it has a total and a rate but no per-CPU values.
 	SystemWide bool
+	// Ragged marks a per-CPU row whose counts did not match the CPU columns
+	// (see irq.IRQ.Ragged); it has a total but no per-CPU values.
+	Ragged bool
 }
 
 // IsolationLeak is a steerable IRQ whose effective affinity reaches an isolated
@@ -212,6 +215,7 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 				Name:       q.Name,
 				Total:      q.Total,
 				SystemWide: q.SystemWide,
+				Ragged:     q.Ragged,
 			}
 			if !q.SystemWide {
 				ipi.PerCPU = append([]uint64(nil), q.Counts...)

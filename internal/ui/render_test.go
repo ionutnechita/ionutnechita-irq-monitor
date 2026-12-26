@@ -781,3 +781,50 @@ func TestUnknownRateIsADash(t *testing.T) {
 		t.Errorf("core view in columns: CPU 0 has no dash for its rate:\n%s", out)
 	}
 }
+
+// A counter row that was read while a CPU went offline has one count less
+// than the header has CPUs. It is shown with its total and a note, not as a
+// system-wide count and not with its counts under the wrong CPUs.
+func TestIPIViewRaggedRow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "interrupts")
+	text := "           CPU0       CPU1       CPU2       CPU3\n" +
+		"LOC:       1010       3010       4010   Local timer interrupts\n" +
+		"RES:          1          2          3          4   Rescheduling interrupts\n"
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := irq.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := sysinfo.Offline(snap.CPUList, "test")
+	v := model.Build(info, model.Sample{}, model.Sample{Snap: snap})
+	out := New(info, Options{View: "ipi", Width: 80}).Frame(v)
+	if !regexp.MustCompile(`(?m)^LOC +8\.0k +-  per-CPU counts unknown \(CPU hotplug\)$`).MatchString(out) {
+		t.Errorf("no note on the ragged LOC row:\n%s", out)
+	}
+	if !regexp.MustCompile(`(?m)^RES +10 +- +1 +2 +3 +4$`).MatchString(out) {
+		t.Errorf("the aligned RES row lost its cells:\n%s", out)
+	}
+	b, err := JSON(info, v, SectionsForView("ipi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		IPIs []struct {
+			Name       string            `json:"name"`
+			Total      uint64            `json:"total"`
+			SystemWide bool              `json:"system_wide"`
+			PerCPU     []json.RawMessage `json:"per_cpu"`
+		} `json:"ipis"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if loc := doc.IPIs[0]; loc.Name != "LOC" || loc.Total != 8030 || loc.SystemWide || len(loc.PerCPU) != 0 {
+		t.Errorf("JSON LOC = %+v", loc)
+	}
+	if res := doc.IPIs[1]; len(res.PerCPU) != 4 {
+		t.Errorf("JSON RES = %+v", res)
+	}
+}

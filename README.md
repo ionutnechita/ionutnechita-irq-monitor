@@ -197,7 +197,13 @@ with no `isolcpus=` reports nothing to fix.
 
 ## Data sources
 
-- `/proc/interrupts` — counts, controller chip, hwirq, action names.
+- `/proc/interrupts` — counts, controller chip, hwirq, action names. The
+  kernel writes each row for the CPUs online at that moment, so a read that
+  overlaps a CPU going on- or offline has rows with one count more or less
+  than the header has CPUs. A live read is then taken again (up to three
+  times). A row that still does not match, also in a `--from` capture,
+  keeps its total but is counted for no CPU and gets no rate, and the `ipi`
+  table marks it `per-CPU counts unknown (CPU hotplug)`.
 - `/proc/irq/N/{smp_affinity_list,effective_affinity_list,node}` — affinity.
 - `/proc/cmdline` — `isolcpus` / `nohz_full` / `rcu_nocbs` / `irqaffinity`.
 - `/proc/irq/default_smp_affinity` — default mask.
