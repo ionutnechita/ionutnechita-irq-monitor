@@ -682,6 +682,11 @@ func (r *Renderer) ipis(b *strings.Builder, v model.View) {
 			b.WriteString(r.c(bold, padRight(ipi.Name, 7)) +
 				padLeft(humanShort(ipi.Total), 8) +
 				padLeft(rate(ipi.Rate), 8) + " ")
+			if ipi.SystemWide {
+				// One count for the whole system: no cell belongs to it.
+				b.WriteString(r.c(gray, " system-wide, not per CPU") + "\n")
+				continue
+			}
 			for _, i := range chunk {
 				var s string
 				if v.HasRate {

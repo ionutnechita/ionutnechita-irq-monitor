@@ -509,7 +509,8 @@
       "name": "ERR",
       "description": "",
       "total": 0,
-      "rate": 0
+      "rate": 0,
+      "system_wide": true
     }
   ],
   "isolation_leaks": [

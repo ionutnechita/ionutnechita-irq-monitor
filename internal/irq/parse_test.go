@@ -177,3 +177,29 @@ root@host:~#
 		t.Fatalf("got rows %q, want only 4 and LOC", names)
 	}
 }
+
+// ERR and MIS are one count for the whole system, also on a single-CPU host
+// where every row has just one count.
+func TestParseSystemWideRows(t *testing.T) {
+	for _, text := range []string{
+		"           CPU0       CPU1\nLOC:       5000       6000   Local timer interrupts\nERR:          3\nMIS:          0\n",
+		"           CPU0\nLOC:       5000   Local timer interrupts\nERR:          3\nMIS:          0\n",
+	} {
+		s, err := parse(strings.NewReader(text), readOpts{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for name, want := range map[string]bool{"LOC": false, "ERR": true, "MIS": true} {
+			q := s.Lookup(name)
+			if q == nil {
+				t.Fatalf("%d CPUs: no %s row", len(s.CPUList), name)
+			}
+			if q.SystemWide != want {
+				t.Errorf("%d CPUs: %s SystemWide = %v, want %v", len(s.CPUList), name, q.SystemWide, want)
+			}
+		}
+		if got := s.PerCPUTotal()[0]; got != 5000 {
+			t.Errorf("%d CPUs: CPU 0 total = %d, want 5000", len(s.CPUList), got)
+		}
+	}
+}

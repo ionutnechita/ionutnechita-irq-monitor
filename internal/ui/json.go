@@ -48,11 +48,14 @@ func SectionsForView(view string) JSONSections {
 // jsonIPI is one architectural counter row (LOC, RES, CAL, ...), the JSON
 // form of the ipi view.
 type jsonIPI struct {
-	Name   string       `json:"name"`
-	Desc   string       `json:"description"`
-	Total  uint64       `json:"total"`
-	Rate   float64      `json:"rate"`
-	PerCPU []jsonIPICPU `json:"per_cpu,omitempty"`
+	Name  string  `json:"name"`
+	Desc  string  `json:"description"`
+	Total uint64  `json:"total"`
+	Rate  float64 `json:"rate"`
+	// SystemWide is set for a row that is one count for the whole system
+	// (ERR, MIS); such a row never has per_cpu.
+	SystemWide bool         `json:"system_wide,omitempty"`
+	PerCPU     []jsonIPICPU `json:"per_cpu,omitempty"`
 }
 
 type jsonIPICPU struct {
@@ -158,10 +161,10 @@ func JSON(info *sysinfo.Info, v model.View, sections JSONSections) ([]byte, erro
 	}
 	o.IPIs = []jsonIPI{}
 	for _, ipi := range v.IPIs {
-		j := jsonIPI{Name: ipi.Name, Desc: ipi.Desc, Total: ipi.Total, Rate: ipi.Rate}
+		j := jsonIPI{Name: ipi.Name, Desc: ipi.Desc, Total: ipi.Total, Rate: ipi.Rate, SystemWide: ipi.SystemWide}
 		// Rows such as ERR and MIS are a single system-wide count, not one
 		// per CPU; they have a total only.
-		if sections.IPIPerCPU && len(ipi.PerCPU) == len(v.CPUList) {
+		if sections.IPIPerCPU && !ipi.SystemWide && len(ipi.PerCPU) == len(v.CPUList) {
 			j.PerCPU = make([]jsonIPICPU, len(ipi.PerCPU))
 			for i, cpu := range v.CPUList {
 				j.PerCPU[i] = jsonIPICPU{CPU: cpu, Total: ipi.PerCPU[i], Rate: ipi.PerCPURate[i]}

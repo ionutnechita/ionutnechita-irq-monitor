@@ -583,3 +583,63 @@ func TestIsolationRowsFitWidth(t *testing.T) {
 		}
 	}
 }
+
+// ERR and MIS are system-wide counts: the ipi table must not show their
+// value under C0, and the JSON marks them and gives no per-CPU list.
+func TestSystemWideCounterNotUnderCPU0(t *testing.T) {
+	before := strings.Replace(interruptsBefore, "ERR:          0", "ERR:         40", 1)
+	after := strings.Replace(interruptsAfter, "ERR:          0", "ERR:         46", 1)
+	v := model.Build(testInfo(), testSample(t, before, 0), testSample(t, after, 2*time.Second))
+
+	for _, view := range []model.View{v, model.Build(testInfo(), model.Sample{}, testSample(t, after, 0))} {
+		out := New(testInfo(), Options{View: "ipi", Width: 120}).Frame(view)
+		var row string
+		for _, line := range strings.Split(out, "\n") {
+			if strings.HasPrefix(line, "ERR") {
+				row = line
+			}
+		}
+		fields := strings.Fields(row)
+		if len(fields) < 4 || fields[1] != "46" || !strings.Contains(row, "system-wide") {
+			t.Errorf("ERR row = %q, want the total 46 and a system-wide note", row)
+		}
+		if len(fields) >= 4 && (fields[3] == "46" || fields[3] == "3") {
+			t.Errorf("ERR row shows a value under C0: %q", row)
+		}
+	}
+
+	core := New(testInfo(), Options{View: "core", Width: 120}).Frame(v)
+	withoutERR := New(testInfo(), Options{View: "core", Width: 120}).Frame(rateView(t))
+	if core[strings.Index(core, "── Per-CPU"):] != withoutERR[strings.Index(withoutERR, "── Per-CPU"):] {
+		t.Errorf("the per-CPU table changes with ERR:\n%s\n--- without ERR ---\n%s", core, withoutERR)
+	}
+
+	data, err := JSON(testInfo(), v, SectionsForView("ipi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		IPIs []struct {
+			Name       string            `json:"name"`
+			Total      uint64            `json:"total"`
+			Rate       float64           `json:"rate"`
+			SystemWide bool              `json:"system_wide"`
+			PerCPU     []json.RawMessage `json:"per_cpu"`
+		} `json:"ipis"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	for _, ipi := range doc.IPIs {
+		switch ipi.Name {
+		case "ERR":
+			if !ipi.SystemWide || ipi.Total != 46 || ipi.Rate != 3 || len(ipi.PerCPU) != 0 {
+				t.Errorf("JSON ERR = %+v, want system_wide, total 46, rate 3, no per_cpu", ipi)
+			}
+		default:
+			if ipi.SystemWide || len(ipi.PerCPU) != 8 {
+				t.Errorf("JSON %s = system_wide %v with %d per_cpu entries", ipi.Name, ipi.SystemWide, len(ipi.PerCPU))
+			}
+		}
+	}
+}

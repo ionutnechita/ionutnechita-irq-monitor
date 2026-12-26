@@ -69,6 +69,9 @@ type IPIStat struct {
 	PerCPURate []float64 // per-CPU interrupts/sec for this period
 	Total      uint64
 	Rate       float64
+	// SystemWide marks a row that is one count for the whole system (ERR,
+	// MIS); it has a total and a rate but no per-CPU values.
+	SystemWide bool
 }
 
 // IsolationLeak is a steerable IRQ whose effective affinity reaches an isolated
@@ -147,6 +150,8 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 	coreActive := make([]int, nCols)
 	coreAff := make([]int, nCols)
 
+	var systemDelta uint64 // growth of the system-wide counters
+
 	catIdx := map[string]int{}
 	var cats []CategoryStat
 	var catColDelta [][]uint64 // per category: delta per count column
@@ -173,7 +178,16 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 		}
 
 		var irqDelta uint64
-		for i := 0; i < len(q.Counts) && i < nCols; i++ {
+		if q.SystemWide {
+			// One count for the whole system (ERR, MIS): it counts for its
+			// category and the grand total, but for no CPU.
+			if pq != nil && q.Total >= pq.Total {
+				irqDelta = q.Total - pq.Total
+				cs.Delta += irqDelta
+				systemDelta += irqDelta
+			}
+		}
+		for i := 0; i < len(q.Counts) && i < nCols && !q.SystemWide; i++ {
 			c := q.Counts[i]
 			coreTotal[i] += c
 			if c > 0 {
@@ -197,15 +211,18 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			ipi := IPIStat{
 				Name:       q.Name,
 				Total:      q.Total,
-				PerCPU:     append([]uint64(nil), q.Counts...),
-				PerCPURate: make([]float64, len(q.Counts)),
+				SystemWide: q.SystemWide,
+			}
+			if !q.SystemWide {
+				ipi.PerCPU = append([]uint64(nil), q.Counts...)
+				ipi.PerCPURate = make([]float64, len(q.Counts))
 			}
 			if len(q.Actions) > 0 {
 				ipi.Desc = q.Actions[0]
 			}
 			if dt > 0 {
 				ipi.Rate = float64(irqDelta) / dt
-				for i := range q.Counts {
+				for i := range ipi.PerCPURate {
 					if d, ok := countDelta(pq, prevCol, i, q.Counts[i]); ok {
 						ipi.PerCPURate[i] = float64(d) / dt
 					}
@@ -262,6 +279,9 @@ func Build(info *sysinfo.Info, prev, cur Sample) View {
 			v.GrandRate += cstat.Rate
 		}
 		v.Cores = append(v.Cores, cstat)
+	}
+	if dt > 0 {
+		v.GrandRate += float64(systemDelta) / dt
 	}
 
 	buildIsolation(&v, info, prev, dt)
@@ -326,6 +346,9 @@ func buildIsolation(v *View, info *sysinfo.Info, prev Sample, dt float64) {
 		var pq *irq.IRQ
 		if prev.Snap != nil {
 			pq = prev.Snap.Lookup(q.Name)
+		}
+		if q.SystemWide {
+			continue // one count for the whole system: on no CPU, isolated or not
 		}
 		var isolTotal, isolDelta uint64
 		for i := 0; i < len(q.Counts) && i < len(isolCol); i++ {

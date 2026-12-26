@@ -15,19 +15,23 @@ import (
 
 // IRQ is one row of /proc/interrupts together with its affinity metadata.
 type IRQ struct {
-	Num       int    // numeric IRQ number, or -1 for special rows (NMI, LOC, ...)
-	Name      string // "61" for numeric, or the label ("NMI") for special rows
-	Special   bool   // true for the non-numeric architectural counters
-	Chip      string // controller, e.g. "IR-PCI-MSIX-0000:03:00.0"
-	HWIRQ     string // hwirq + trigger, e.g. "1-edge"
-	Actions   []string
-	Category  string
-	Counts    []uint64 // per-column counts, aligned with Snapshot.CPUList
-	Total     uint64
-	SMPAff    cpuset.Set // /proc/irq/N/smp_affinity_list (requested)
-	EffAff    cpuset.Set // /proc/irq/N/effective_affinity_list (actual delivery)
-	Node      int        // /proc/irq/N/node, or -1
-	affLoaded bool
+	Num     int    // numeric IRQ number, or -1 for special rows (NMI, LOC, ...)
+	Name    string // "61" for numeric, or the label ("NMI") for special rows
+	Special bool   // true for the non-numeric architectural counters
+	// SystemWide marks a special row that is one count for the whole system
+	// (ERR, MIS) instead of one per CPU. Counts then holds that single value,
+	// which belongs to no CPU although it is printed in the first column.
+	SystemWide bool
+	Chip       string // controller, e.g. "IR-PCI-MSIX-0000:03:00.0"
+	HWIRQ      string // hwirq + trigger, e.g. "1-edge"
+	Actions    []string
+	Category   string
+	Counts     []uint64 // per-column counts, aligned with Snapshot.CPUList
+	Total      uint64
+	SMPAff     cpuset.Set // /proc/irq/N/smp_affinity_list (requested)
+	EffAff     cpuset.Set // /proc/irq/N/effective_affinity_list (actual delivery)
+	Node       int        // /proc/irq/N/node, or -1
+	affLoaded  bool
 }
 
 // ActionStr renders the action list as a comma-joined string.
@@ -48,6 +52,9 @@ func (s *Snapshot) Lookup(key string) *IRQ { return s.byKey[key] }
 func (s *Snapshot) PerCPUTotal() []uint64 {
 	out := make([]uint64, len(s.CPUList))
 	for _, q := range s.IRQs {
+		if q.SystemWide {
+			continue
+		}
 		for i, c := range q.Counts {
 			if i < len(out) {
 				out[i] += c
@@ -189,6 +196,9 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 	if q.Special {
 		q.Chip = "kernel"
 		q.Category = "kernel"
+		// A row with fewer counts than CPUs is a single system-wide count.
+		// On a single-CPU host only the name tells.
+		q.SystemWide = len(q.Counts) < nCPU || systemWideRows[label]
 		if len(rest) > 0 {
 			q.Actions = []string{strings.Join(rest, " ")}
 		}
@@ -216,6 +226,10 @@ func parseLine(line string, nCPU int, sysfs bool) *IRQ {
 	q.Category = Categorize(q.Chip, q.Actions, sysfs)
 	return q
 }
+
+// systemWideRows are the rows of /proc/interrupts that the kernel prints as
+// one count for the whole system: "ERR" and "MIS" on x86, "Err" on arm.
+var systemWideRows = map[string]bool{"ERR": true, "MIS": true, "Err": true}
 
 func isNumber(s string) bool {
 	_, err := strconv.ParseUint(s, 10, 64)

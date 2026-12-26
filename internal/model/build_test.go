@@ -358,3 +358,60 @@ func TestBuildCategoryOrderIsStable(t *testing.T) {
 		}
 	}
 }
+
+const errBefore = `           CPU0       CPU1
+ 24:       1000        500  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       5000       6000   Local timer interrupts
+ERR:          7
+MIS:          0
+`
+
+const errAfter = `           CPU0       CPU1
+ 24:       1200        500  IR-PCI-MSIX-0000:03:00.0  0-edge  nvme0q0
+LOC:       5100       6200   Local timer interrupts
+ERR:         11
+MIS:          0
+`
+
+// ERR and MIS are one count for the whole system. /proc/interrupts prints
+// it in the first column, but it does not belong to CPU 0: it must not be
+// added to that core's total, rate or active IRQs, nor be reported as
+// landing on CPU 0 when that CPU is isolated. It still counts for the
+// kernel category and the grand total.
+func TestBuildSystemWideCounters(t *testing.T) {
+	prev := sample(t, 0, errBefore)
+	cur := sample(t, 2*time.Second, errAfter)
+	info := infoFor(cur)
+	info.Isolcpus = cpuset.ParseList("0")
+	v := Build(info, prev, cur)
+
+	c0 := v.Cores[0]
+	if c0.Total != 1200+5100 || c0.Rate != (200+100)/2.0 || c0.ActiveIRQs != 2 {
+		t.Errorf("CPU 0 total/rate/active = %d/%v/%d, want 6300/150/2 (without ERR)", c0.Total, c0.Rate, c0.ActiveIRQs)
+	}
+
+	e := ipi(t, v, "ERR")
+	if !e.SystemWide || e.Total != 11 || e.Rate != 2 || len(e.PerCPU) != 0 || len(e.PerCPURate) != 0 {
+		t.Errorf("ERR = %+v, want system-wide, total 11, rate 2, no per-CPU values", e)
+	}
+	if loc := ipi(t, v, "LOC"); loc.SystemWide || len(loc.PerCPU) != 2 {
+		t.Errorf("LOC = %+v, want a per-CPU row", loc)
+	}
+	if v.IRQRate["ERR"] != 2 {
+		t.Errorf("IRQRate[ERR] = %v, want 2", v.IRQRate["ERR"])
+	}
+
+	kernel := category(t, v, "kernel")
+	if kernel.Total != 11300+11 || kernel.Delta != 300+4 || kernel.HotCPU != 1 {
+		t.Errorf("kernel category = %+v, want total 11311, delta 304, hot CPU 1", kernel)
+	}
+	if v.GrandTotal != 1700+11300+11 || v.GrandRate != (200+300+4)/2.0 {
+		t.Errorf("grand total/rate = %d/%v, want 13011/252", v.GrandTotal, v.GrandRate)
+	}
+
+	for _, ii := range v.IsolIPIs {
+		if ii.Name == "ERR" || ii.Name == "MIS" {
+			t.Errorf("%s is reported on the isolated CPU 0: %+v", ii.Name, ii)
+		}
+	}
+}

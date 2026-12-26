@@ -78,8 +78,11 @@ always present; rates are 0 while `has_rate` is false. The sections are:
 
 `ipis` holds the non-numeric rows of `/proc/interrupts` (LOC, RES, CAL, TLB,
 NMI, ...) in file order. Rows that are a single system-wide count rather than
-one count per CPU (`ERR`, `MIS`) have no `per_cpu`. `--filter`, `--cpu`,
-`--top` and `--no-zero` shape the tables only; the JSON is not filtered.
+one count per CPU (`ERR`, `MIS`) have `"system_wide": true` and no `per_cpu`.
+Such a count belongs to no CPU: it is part of the `kernel` category and of the
+grand total, but not of any entry of `cores`, and the `ipi` table shows it
+without per-CPU cells. `--filter`, `--cpu`, `--top` and `--no-zero` shape the
+tables only; the JSON is not filtered.
 
 ```sh
 # local timer rate on CPU 12
