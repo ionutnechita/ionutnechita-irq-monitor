@@ -739,11 +739,14 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 	}
 
 	if len(v.Leaks) > 0 {
-		// Size mask columns to content (capped unless --no-trunc).
+		// Size the columns to their content plus a gap of two, so that a
+		// value as wide as the column does not run into the next one
+		// (capped unless --no-trunc).
+		const gap = 2
 		colW := func(min, cap int, get func(model.IsolationLeak) string) int {
 			w := min
 			for _, lk := range v.Leaks {
-				if l := len(get(lk)); l > w {
+				if l := utf8.RuneCountInString(get(lk)) + gap; l > w {
 					w = l
 				}
 			}
@@ -752,11 +755,12 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 			}
 			return w
 		}
-		onW := colW(8, 12, func(l model.IsolationLeak) string { return l.OnIsol.String() })
-		effW := colW(6, 14, func(l model.IsolationLeak) string { return l.Eff.String() })
-		smpW := colW(8, 14, func(l model.IsolationLeak) string { return l.SMP.String() })
+		catW := colW(14, 26, func(l model.IsolationLeak) string { return l.Category })
+		onW := colW(8, 14, func(l model.IsolationLeak) string { return l.OnIsol.String() })
+		effW := colW(6, 16, func(l model.IsolationLeak) string { return l.Eff.String() })
+		smpW := colW(8, 16, func(l model.IsolationLeak) string { return l.SMP.String() })
 
-		hdr := "  " + padLeft("IRQ", 5) + "  " + padRight("CATEGORY", 14) +
+		hdr := "  " + padLeft("IRQ", 5) + "  " + padRight("CATEGORY", catW) +
 			padRight("ON-ISOL", onW) + padRight("EFF", effW) + padRight("SMP_AFF", smpW) +
 			padLeft("ISOL/s", 9) + padLeft("ISOL-TOTAL", 13) + "  ACTIONS"
 		b.WriteString(r.c(gray, hdr) + "\n")
@@ -784,12 +788,12 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 			}
 			fields := func(s string, w int) string {
 				if !r.opt.NoTrunc {
-					s = trunc(s, w)
+					s = trunc(s, w-gap)
 				}
 				return padRight(s, w)
 			}
 			b.WriteString(r.c(bold+markCol, mark) + " " + padLeft(lk.Name, 5) + "  " +
-				padRight(trunc(lk.Category, 14), 14) +
+				fields(lk.Category, catW) +
 				r.c(yellow, fields(lk.OnIsol.String(), onW)) +
 				fields(lk.Eff.String(), effW) +
 				fields(lk.SMP.String(), smpW) +

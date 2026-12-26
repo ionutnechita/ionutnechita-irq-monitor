@@ -477,3 +477,26 @@ func TestIRQViewLongCategory(t *testing.T) {
 		}
 	}
 }
+
+// In the isolation table a value as wide as its column must still be
+// separated from the next column.
+func TestIsolationColumnsKeepAGap(t *testing.T) {
+	v := rateView(t)
+	if len(v.Leaks) == 0 {
+		t.Fatal("no leaks in the test view")
+	}
+	v.Leaks[0].Category = "mlx5_core-queue"
+	v.Leaks[0].OnIsol = cpuset.ParseList("4,6")
+	v.Leaks[0].Eff = cpuset.ParseList("0,2,4,6")
+	v.Leaks[0].SMP = cpuset.ParseList("0,2,4,6-7")
+	out := New(testInfo(), Options{View: "isolation", Width: 140}).Frame(v)
+	want := "mlx5_core-queue  4,6 "
+	if !strings.Contains(out, want) {
+		t.Errorf("isolation view does not contain %q:\n%s", want, out)
+	}
+	for _, want := range []string{" 0,2,4,6  ", " 0,2,4,6-7  "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("isolation view does not contain %q with a gap after it:\n%s", want, out)
+		}
+	}
+}
