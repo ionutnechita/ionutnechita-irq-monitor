@@ -803,6 +803,16 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 				}
 				return padRight(s, w)
 			}
+			// The actions get what the other columns leave of the width:
+			// marker, IRQ, the four sized columns, ISOL/s and ISOL-TOTAL.
+			actions := lk.Actions
+			if !r.opt.NoTrunc {
+				actW := r.opt.Width - (33 + catW + onW + effW + smpW)
+				if actW < minActW {
+					actW = minActW
+				}
+				actions = trunc(actions, actW)
+			}
 			b.WriteString(r.c(bold+markCol, mark) + " " + padLeft(lk.Name, 5) + "  " +
 				fields(lk.Category, catW) +
 				r.c(yellow, fields(lk.OnIsol.String(), onW)) +
@@ -810,7 +820,7 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 				fields(lk.SMP.String(), smpW) +
 				rateCol(padLeft(rateStr, 9)) +
 				padLeft(commaUint(lk.IsolTotal), 13) + "  " +
-				trunc(lk.Actions, maxAct(r.opt)) + "\n")
+				actions + "\n")
 		}
 		if limit < len(v.Leaks) {
 			b.WriteString(r.c(gray, "  … "+strconv.Itoa(len(v.Leaks)-limit)+" more (use --top to show)\n"))
@@ -869,18 +879,6 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 	}
 }
 
-// minActW is the least width left for the actions column of the irq table,
-// however narrow the terminal is.
+// minActW is the least width left for the actions column of the irq and
+// isolation tables, however narrow the terminal is.
 const minActW = 8
-
-// maxAct returns the actions column budget for the isolation view.
-func maxAct(opt Options) int {
-	if opt.NoTrunc {
-		return 1 << 30
-	}
-	w := opt.Width - 70
-	if w < 8 {
-		w = 8
-	}
-	return w
-}

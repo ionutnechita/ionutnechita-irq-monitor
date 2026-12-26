@@ -550,3 +550,36 @@ func TestIRQViewNoTruncKeepsCategory(t *testing.T) {
 		t.Errorf("--no-trunc cut the category %q:\n%s", long, out)
 	}
 }
+
+// The actions of the isolation table take the width that the other columns
+// leave, so a row with long values does not run past the terminal width.
+func TestIsolationRowsFitWidth(t *testing.T) {
+	v := rateView(t)
+	if len(v.Leaks) == 0 {
+		t.Fatal("no leaks in the test view")
+	}
+	var names []string
+	for i := range v.Leaks {
+		v.Leaks[i].Category = "mlx5_core-ctrl-txrx"
+		v.Leaks[i].OnIsol = cpuset.ParseList("4,6")
+		v.Leaks[i].Eff = cpuset.ParseList("0,2,4,6")
+		v.Leaks[i].SMP = cpuset.ParseList("0,2,4,6-7")
+		v.Leaks[i].Actions = "mlx5_comp12@pci:0000:5e:00.0, another-rather-long-action-name-to-fill-the-line"
+		names = append(names, v.Leaks[i].Name)
+	}
+	for _, width := range []int{100, 120, 140} {
+		out := New(testInfo(), Options{View: "isolation", Width: width}).Frame(v)
+		rows := tableRows(out, names...)
+		if len(rows) != len(names) {
+			t.Fatalf("width %d: found %d rows for %d leaks:\n%s", width, len(rows), len(names), out)
+		}
+		for _, row := range rows {
+			if n := utf8.RuneCountInString(row); n > width {
+				t.Errorf("width %d: row is %d wide: %q", width, n, row)
+			}
+			if !strings.Contains(row, "mlx5_comp") {
+				t.Errorf("width %d: no action left in %q", width, row)
+			}
+		}
+	}
+}
