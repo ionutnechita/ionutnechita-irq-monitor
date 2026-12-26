@@ -104,7 +104,7 @@ func main() {
 				if err != nil {
 					return "", err
 				}
-				b, err := ui.JSON(info, v, *view == "irq" || *view == "all")
+				b, err := ui.JSON(info, v, ui.SectionsForView(*view))
 				return string(b) + "\n", err
 			})
 		} else {
@@ -139,7 +139,7 @@ func main() {
 		fatal(err)
 	}
 	if *jsonOut {
-		b, err := ui.JSON(info, v, *view == "irq" || *view == "all")
+		b, err := ui.JSON(info, v, ui.SectionsForView(*view))
 		if err != nil {
 			fatal(err)
 		}
@@ -164,7 +164,7 @@ func runFromFile(path string, live, jsonOut bool, opt ui.Options) {
 	info := sysinfo.Offline(cur.Snap.CPUList, "(capture "+filepath.Base(path)+")")
 	v := model.Build(info, model.Sample{}, cur)
 	if jsonOut {
-		b, err := ui.JSON(info, v, opt.View == "irq" || opt.View == "all")
+		b, err := ui.JSON(info, v, ui.SectionsForView(opt.View))
 		if err != nil {
 			fatal(err)
 		}

@@ -24,7 +24,50 @@ type jsonOut struct {
 	Categories   []jsonCategory `json:"categories"`
 	Cores        []jsonCore     `json:"cores"`
 	IRQs         []jsonIRQ      `json:"irqs,omitempty"`
+	IPIs         []jsonIPI      `json:"ipis"`
 	Leaks        []jsonLeak     `json:"isolation_leaks,omitempty"`
+	IsolIPIs     []jsonIsolIPI  `json:"isolation_ipis,omitempty"`
+}
+
+// JSONSections selects the large per-row arrays of the JSON output.
+type JSONSections struct {
+	IRQs      bool // the per-IRQ array "irqs"
+	IPIPerCPU bool // "per_cpu" in every entry of "ipis"
+}
+
+// SectionsForView returns the arrays that the given --view carries in JSON:
+// the per-IRQ array in the irq view, the per-CPU IPI matrix in the ipi view,
+// and both in the all view.
+func SectionsForView(view string) JSONSections {
+	return JSONSections{
+		IRQs:      view == "irq" || view == "all",
+		IPIPerCPU: view == "ipi" || view == "all",
+	}
+}
+
+// jsonIPI is one architectural counter row (LOC, RES, CAL, ...), the JSON
+// form of the ipi view.
+type jsonIPI struct {
+	Name   string       `json:"name"`
+	Desc   string       `json:"description"`
+	Total  uint64       `json:"total"`
+	Rate   float64      `json:"rate"`
+	PerCPU []jsonIPICPU `json:"per_cpu,omitempty"`
+}
+
+type jsonIPICPU struct {
+	CPU   int     `json:"cpu"`
+	Total uint64  `json:"total"`
+	Rate  float64 `json:"rate"`
+}
+
+// jsonIsolIPI is the part of an architectural counter that lands on the
+// isolated CPUs, as listed at the end of the isolation view.
+type jsonIsolIPI struct {
+	Name      string  `json:"name"`
+	Desc      string  `json:"description"`
+	IsolTotal uint64  `json:"isol_total"`
+	IsolRate  float64 `json:"isol_rate"`
 }
 
 type jsonLeak struct {
@@ -75,8 +118,8 @@ type jsonIRQ struct {
 	Actions  string  `json:"actions"`
 }
 
-// JSON renders the view as indented JSON. includeIRQs adds the per-IRQ array.
-func JSON(info *sysinfo.Info, v model.View, includeIRQs bool) ([]byte, error) {
+// JSON renders the view as indented JSON. sections selects the large arrays.
+func JSON(info *sysinfo.Info, v model.View, sections JSONSections) ([]byte, error) {
 	o := jsonOut{
 		Kernel:       info.Kernel,
 		Realtime:     info.Realtime,
@@ -104,7 +147,7 @@ func JSON(info *sysinfo.Info, v model.View, includeIRQs bool) ([]byte, error) {
 			ActiveIRQs: cs.ActiveIRQs, AffIRQs: cs.AffIRQs, Total: cs.Total, Rate: cs.Rate,
 		})
 	}
-	if includeIRQs {
+	if sections.IRQs {
 		for _, q := range v.Cur.IRQs {
 			o.IRQs = append(o.IRQs, jsonIRQ{
 				Num: q.Name, Category: q.Category, Eff: q.EffAff.String(),
@@ -112,6 +155,24 @@ func JSON(info *sysinfo.Info, v model.View, includeIRQs bool) ([]byte, error) {
 				Rate: v.IRQRate[q.Name], Chip: q.Chip, Actions: q.ActionStr(),
 			})
 		}
+	}
+	o.IPIs = []jsonIPI{}
+	for _, ipi := range v.IPIs {
+		j := jsonIPI{Name: ipi.Name, Desc: ipi.Desc, Total: ipi.Total, Rate: ipi.Rate}
+		// Rows such as ERR and MIS are a single system-wide count, not one
+		// per CPU; they have a total only.
+		if sections.IPIPerCPU && len(ipi.PerCPU) == len(v.CPUList) {
+			j.PerCPU = make([]jsonIPICPU, len(ipi.PerCPU))
+			for i, cpu := range v.CPUList {
+				j.PerCPU[i] = jsonIPICPU{CPU: cpu, Total: ipi.PerCPU[i], Rate: ipi.PerCPURate[i]}
+			}
+		}
+		o.IPIs = append(o.IPIs, j)
+	}
+	for _, ii := range v.IsolIPIs {
+		o.IsolIPIs = append(o.IsolIPIs, jsonIsolIPI{
+			Name: ii.Name, Desc: ii.Desc, IsolTotal: ii.IsolTotal, IsolRate: ii.IsolRate,
+		})
 	}
 	for _, lk := range v.Leaks {
 		o.Leaks = append(o.Leaks, jsonLeak{

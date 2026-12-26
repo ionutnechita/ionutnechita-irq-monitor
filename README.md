@@ -60,6 +60,32 @@ With `--live --json` the tool writes one JSON document per interval to
 stdout, without any screen control sequences, so the stream can be piped into
 `jq` or a collector. The first document has `"has_rate": false`.
 
+### JSON output
+
+`--json` prints one object. The header fields (`kernel`, `realtime`,
+`online_cpus`, `isolcpus`, `nohz_full`, `rcu_nocbs`, `housekeeping`,
+`interval_sec`, `has_rate`, `total_irqs`, `grand_total`, `grand_rate`) are
+always present; rates are 0 while `has_rate` is false. The sections are:
+
+| Field | Table view | Present | Content of each entry |
+|-------|------------|---------|-----------------------|
+| `categories` | `category` | always | `name`, `num_irqs`, `total`, `rate`, `effective_cpus`, `hot_cpu` |
+| `cores` | `core` | always | `cpu`, `role`, `flags`, `class`, `core_id`, `smt`, `node`, `active_irqs`, `affinity_irqs`, `total`, `rate` |
+| `irqs` | `irq` | `--view irq` or `all` | `irq`, `category`, `effective_affinity`, `smp_affinity`, `node`, `total`, `rate`, `chip`, `actions` |
+| `ipis` | `ipi` | always | `name`, `description`, `total`, `rate`, and with `--view ipi` or `all` also `per_cpu`: a list of `cpu`, `total`, `rate` |
+| `isolation_leaks` | `isolation` | when there are any | `irq`, `category`, `on_isolcpus`, `effective_affinity`, `smp_affinity`, `isol_total`, `isol_rate`, `firing`, `managed`, `actions` |
+| `isolation_ipis` | `isolation` | when there are any | `name`, `description`, `isol_total`, `isol_rate`: the part of a kernel counter that lands on isolated CPUs |
+
+`ipis` holds the non-numeric rows of `/proc/interrupts` (LOC, RES, CAL, TLB,
+NMI, ...) in file order. Rows that are a single system-wide count rather than
+one count per CPU (`ERR`, `MIS`) have no `per_cpu`. `--filter`, `--cpu`,
+`--top` and `--no-zero` shape the tables only; the JSON is not filtered.
+
+```sh
+# local timer rate on CPU 12
+irq-monitor --json --view ipi | jq '.ipis[] | select(.name == "LOC") | .per_cpu[] | select(.cpu == 12) | .rate'
+```
+
 ### Examples
 
 ```sh

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -245,7 +246,7 @@ func TestAutoCols(t *testing.T) {
 }
 
 func TestJSONGolden(t *testing.T) {
-	out, err := JSON(testInfo(), rateView(t), true)
+	out, err := JSON(testInfo(), rateView(t), JSONSections{IRQs: true, IPIPerCPU: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,12 +264,16 @@ func TestJSONGolden(t *testing.T) {
 	}
 
 	// The per-IRQ array is only emitted on request.
-	out, err = JSON(testInfo(), rateView(t), false)
+	out, err = JSON(testInfo(), rateView(t), JSONSections{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if bytes.Contains(out, []byte(`"irqs"`)) {
 		t.Error("irqs present although not requested")
+	}
+	// The IPI rows stay, without their per-CPU matrix.
+	if !bytes.Contains(out, []byte(`"ipis"`)) || bytes.Contains(out, []byte(`"per_cpu"`)) {
+		t.Error("want ipis without per_cpu when the matrix is not requested")
 	}
 }
 
@@ -322,5 +327,114 @@ func TestIRQViewCPUFilterWithoutAffinity(t *testing.T) {
 		if strings.Contains(out, unwanted) {
 			t.Errorf("IRQ %s never fired on CPUs 4-7 but is listed:\n%s", unwanted, out)
 		}
+	}
+}
+
+// The JSON output carries the same kernel/IPI counters as the ipi view. The
+// expected numbers are summed here from the text of a real 144-CPU capture,
+// independently of the parser.
+func TestJSONIPIs144CPU(t *testing.T) {
+	path := filepath.Join("..", "irq", "testdata", "interrupts-144cpu.txt")
+	sample, err := model.TakeFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := sysinfo.Offline(sample.Snap.CPUList, "(capture)")
+	out, err := JSON(info, model.Build(info, model.Sample{}, sample), SectionsForView("ipi"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		IRQs []json.RawMessage `json:"irqs"`
+		IPIs []struct {
+			Name   string  `json:"name"`
+			Desc   string  `json:"description"`
+			Total  uint64  `json:"total"`
+			Rate   float64 `json:"rate"`
+			PerCPU []struct {
+				CPU   int     `json:"cpu"`
+				Total uint64  `json:"total"`
+				Rate  float64 `json:"rate"`
+			} `json:"per_cpu"`
+		} `json:"ipis"`
+	}
+	if err := json.Unmarshal(out, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.IRQs) != 0 {
+		t.Errorf("the ipi view carries %d irqs, want none", len(doc.IRQs))
+	}
+
+	// Per-CPU counts of every non-numeric row, straight from the capture.
+	text, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type row struct {
+		counts []uint64
+		desc   string
+	}
+	want := map[string]row{}
+	var order []string
+	for _, line := range strings.Split(string(text), "\n")[1:] {
+		name, rest, ok := strings.Cut(line, ":")
+		name = strings.TrimSpace(name)
+		if !ok || name == "" || name[0] >= '0' && name[0] <= '9' {
+			continue
+		}
+		var r row
+		fields := strings.Fields(rest)
+		for len(fields) > 0 {
+			n, err := strconv.ParseUint(fields[0], 10, 64)
+			if err != nil {
+				break
+			}
+			r.counts = append(r.counts, n)
+			fields = fields[1:]
+		}
+		r.desc = strings.Join(fields, " ")
+		want[name] = r
+		order = append(order, name)
+	}
+	if len(order) != 19 {
+		t.Fatalf("capture has %d kernel rows, want 19", len(order))
+	}
+
+	if len(doc.IPIs) != len(order) {
+		t.Fatalf("got %d ipis, want %d", len(doc.IPIs), len(order))
+	}
+	for i, ipi := range doc.IPIs {
+		if ipi.Name != order[i] {
+			t.Fatalf("ipis[%d] = %s, want %s (capture order)", i, ipi.Name, order[i])
+		}
+		w := want[ipi.Name]
+		var total uint64
+		for _, c := range w.counts {
+			total += c
+		}
+		if ipi.Total != total || ipi.Desc != w.desc || ipi.Rate != 0 {
+			t.Errorf("%s: total %d desc %q rate %v, want %d %q 0", ipi.Name, ipi.Total, ipi.Desc, ipi.Rate, total, w.desc)
+		}
+		// ERR and MIS are one system-wide count, not a per-CPU row.
+		if len(w.counts) != 144 {
+			if len(ipi.PerCPU) != 0 {
+				t.Errorf("%s has %d counts in the capture but %d per_cpu entries", ipi.Name, len(w.counts), len(ipi.PerCPU))
+			}
+			continue
+		}
+		if len(ipi.PerCPU) != 144 {
+			t.Errorf("%s: %d per_cpu entries, want 144", ipi.Name, len(ipi.PerCPU))
+			continue
+		}
+		for cpu, c := range ipi.PerCPU {
+			if c.CPU != cpu || c.Total != w.counts[cpu] {
+				t.Errorf("%s per_cpu[%d] = cpu %d total %d, want cpu %d total %d", ipi.Name, cpu, c.CPU, c.Total, cpu, w.counts[cpu])
+				break
+			}
+		}
+	}
+	// Spot values read off the capture by hand.
+	if loc := doc.IPIs[1]; loc.Name != "LOC" || loc.Total != 829906306 || loc.PerCPU[0].Total != 104118942 || loc.PerCPU[143].Total != 1236218 {
+		t.Errorf("LOC = total %d, cpu0 %d, cpu143 %d", loc.Total, loc.PerCPU[0].Total, loc.PerCPU[143].Total)
 	}
 }

@@ -312,6 +312,206 @@
       "actions": ""
     }
   ],
+  "ipis": [
+    {
+      "name": "NMI",
+      "description": "Non-maskable interrupts",
+      "total": 0,
+      "rate": 0,
+      "per_cpu": [
+        {
+          "cpu": 0,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 1,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 2,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 3,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 4,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 5,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 6,
+          "total": 0,
+          "rate": 0
+        },
+        {
+          "cpu": 7,
+          "total": 0,
+          "rate": 0
+        }
+      ]
+    },
+    {
+      "name": "LOC",
+      "description": "Local timer interrupts",
+      "total": 3358130232,
+      "rate": 4001,
+      "per_cpu": [
+        {
+          "cpu": 0,
+          "total": 3104120942,
+          "rate": 1000
+        },
+        {
+          "cpu": 1,
+          "total": 92643875,
+          "rate": 1000
+        },
+        {
+          "cpu": 2,
+          "total": 81236567,
+          "rate": 1000
+        },
+        {
+          "cpu": 3,
+          "total": 80125456,
+          "rate": 1000
+        },
+        {
+          "cpu": 4,
+          "total": 849,
+          "rate": 0
+        },
+        {
+          "cpu": 5,
+          "total": 850,
+          "rate": 0
+        },
+        {
+          "cpu": 6,
+          "total": 846,
+          "rate": 1
+        },
+        {
+          "cpu": 7,
+          "total": 847,
+          "rate": 0
+        }
+      ]
+    },
+    {
+      "name": "RES",
+      "description": "Rescheduling interrupts",
+      "total": 17800475,
+      "rate": 235,
+      "per_cpu": [
+        {
+          "cpu": 0,
+          "total": 4800100,
+          "rate": 50
+        },
+        {
+          "cpu": 1,
+          "total": 5000300,
+          "rate": 150
+        },
+        {
+          "cpu": 2,
+          "total": 4100050,
+          "rate": 25
+        },
+        {
+          "cpu": 3,
+          "total": 3900020,
+          "rate": 10
+        },
+        {
+          "cpu": 4,
+          "total": 1,
+          "rate": 0
+        },
+        {
+          "cpu": 5,
+          "total": 1,
+          "rate": 0
+        },
+        {
+          "cpu": 6,
+          "total": 1,
+          "rate": 0
+        },
+        {
+          "cpu": 7,
+          "total": 2,
+          "rate": 0
+        }
+      ]
+    },
+    {
+      "name": "CAL",
+      "description": "Function call interrupts",
+      "total": 8673244,
+      "rate": 22,
+      "per_cpu": [
+        {
+          "cpu": 0,
+          "total": 2200010,
+          "rate": 5
+        },
+        {
+          "cpu": 1,
+          "total": 2300010,
+          "rate": 5
+        },
+        {
+          "cpu": 2,
+          "total": 2100010,
+          "rate": 5
+        },
+        {
+          "cpu": 3,
+          "total": 2000010,
+          "rate": 5
+        },
+        {
+          "cpu": 4,
+          "total": 18300,
+          "rate": 0
+        },
+        {
+          "cpu": 5,
+          "total": 18304,
+          "rate": 2
+        },
+        {
+          "cpu": 6,
+          "total": 18300,
+          "rate": 0
+        },
+        {
+          "cpu": 7,
+          "total": 18300,
+          "rate": 0
+        }
+      ]
+    },
+    {
+      "name": "ERR",
+      "description": "",
+      "total": 0,
+      "rate": 0
+    }
+  ],
   "isolation_leaks": [
     {
       "irq": "42",
@@ -348,6 +548,26 @@
       "firing": false,
       "managed": false,
       "actions": "xhci_hcd"
+    }
+  ],
+  "isolation_ipis": [
+    {
+      "name": "CAL",
+      "description": "Function call interrupts",
+      "isol_total": 73204,
+      "isol_rate": 2
+    },
+    {
+      "name": "LOC",
+      "description": "Local timer interrupts",
+      "isol_total": 3392,
+      "isol_rate": 1
+    },
+    {
+      "name": "RES",
+      "description": "Rescheduling interrupts",
+      "isol_total": 5,
+      "isol_rate": 0
     }
   ]
 }
