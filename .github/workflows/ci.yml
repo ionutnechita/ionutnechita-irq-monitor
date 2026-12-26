@@ -30,6 +30,11 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      # Pinned so that a new staticcheck release cannot fail the build on
+      # its own; "go run pkg@version" does not touch go.mod.
+      - name: staticcheck
+        run: go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+
       - name: go test
         run: go test ./...
 
