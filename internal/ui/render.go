@@ -244,7 +244,7 @@ func (r *Renderer) categories(b *strings.Builder, v model.View) {
 		line := padRight(trunc(c.Name, 18), 18) +
 			padLeft(strconv.Itoa(c.NumIRQs), 6) +
 			padLeft(commaUint(c.Total), 16) +
-			padLeft(rate(c.Rate), 11) +
+			padLeft(knownRate(v, c.Rate), 11) +
 			padLeft(hot, 8) + "  " +
 			effStr
 		if v.HasRate && c.Rate >= maxRate && maxRate > 0 {
@@ -370,7 +370,7 @@ func (r *Renderer) coresSingle(b *strings.Builder, cores []model.CoreStat, v mod
 			padLeft(strconv.Itoa(cs.ActiveIRQs), 5) +
 			padLeft(strconv.Itoa(cs.AffIRQs), 5) +
 			padLeft(commaUint(cs.Total), 15) +
-			padLeft(rate(cs.Rate), 10) + "  " +
+			padLeft(knownRate(v, cs.Rate), 10) + "  " +
 			"│" + barColored + "│"
 		if roleCol != role {
 			row = strings.Replace(row, padRight(role, 5), padRight(roleCol, 5+len(roleCol)-len(role)), 1)
@@ -523,7 +523,7 @@ func (r *Renderer) writeCompactCoreCell(b *strings.Builder, cs model.CoreStat, v
 	b.WriteString(padLeft(core, 5))
 	b.WriteString(padLeft(node, 4))
 	b.WriteString(padLeft(humanShort(cs.Total), 8))
-	b.WriteString(padLeft(rate(cs.Rate), 8))
+	b.WriteString(padLeft(knownRate(v, cs.Rate), 8))
 
 	if barW > 0 {
 		var barVal, barMax float64
@@ -654,10 +654,7 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 		if actW < minActW {
 			actW = minActW
 		}
-		rateStr := "-"
-		if v.HasRate {
-			rateStr = rate(q.rate)
-		}
+		rateStr := knownRate(v, q.rate)
 		actions := q.actions
 		cat, eff, smp := q.cat, q.eff, q.smp
 		if !r.opt.NoTrunc {
@@ -737,7 +734,7 @@ func (r *Renderer) ipis(b *strings.Builder, v model.View) {
 		for _, ipi := range syms {
 			b.WriteString(r.c(bold, padRight(ipi.Name, 7)) +
 				padLeft(humanShort(ipi.Total), 8) +
-				padLeft(rate(ipi.Rate), 8) + " ")
+				padLeft(knownRate(v, ipi.Rate), 8) + " ")
 			if ipi.SystemWide {
 				// One count for the whole system: no cell belongs to it.
 				b.WriteString(r.c(gray, " system-wide, not per CPU") + "\n")
@@ -879,10 +876,7 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 				mark = "M" // kernel-managed/pinned: not fixable via smp_affinity
 				markCol = cyan
 			}
-			rateStr := "-"
-			if v.HasRate {
-				rateStr = rate(lk.IsolRate)
-			}
+			rateStr := knownRate(v, lk.IsolRate)
 			fields := func(s string, w int) string {
 				if !r.opt.NoTrunc {
 					s = trunc(s, w-gap)
@@ -960,15 +954,21 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 		r.wrapped(b, "  ", words(gray, "Architectural counters still on isolated cores (need nohz_full/rcu_nocbs, not affinity):")...)
 		b.WriteString(r.c(gray, "  "+padRight("SYM", 6)+padLeft("ISOL/s", 9)+padLeft("ISOL-TOTAL", 13)+"  DESC\n"))
 		for _, ii := range v.IsolIPIs {
-			rateStr := "-"
-			if v.HasRate {
-				rateStr = rate(ii.IsolRate)
-			}
+			rateStr := knownRate(v, ii.IsolRate)
 			b.WriteString("  " + r.c(bold, padRight(ii.Name, 6)) +
 				padLeft(rateStr, 9) + padLeft(commaUint(ii.IsolTotal), 13) +
 				"  " + ii.Desc + "\n")
 		}
 	}
+}
+
+// knownRate formats a rate of the view, or a dash when the view has no
+// rates: a first frame or a capture, where a zero would read as "idle".
+func knownRate(v model.View, r float64) string {
+	if !v.HasRate {
+		return "-"
+	}
+	return rate(r)
 }
 
 // minEffW is the least width left for the EFFECTIVE CPUS column of the

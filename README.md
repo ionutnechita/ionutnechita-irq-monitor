@@ -138,7 +138,7 @@ in the `irq` view selects IRQs by the CPUs they have fired on.
 - `NODE` — NUMA node of the CPU.
 - `ACT` — number of IRQs with non-zero lifetime count on this CPU.
 - `AFF` — number of IRQs whose **effective** affinity targets this CPU.
-- `TOTAL` / `RATE/s` — lifetime count and current rate.
+- `TOTAL` / `RATE/s` — lifetime count and current rate; the rate is `-` when there is none to show (`--interval 0`, `--from`).
 
 **Category view**
 

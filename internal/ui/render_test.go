@@ -759,3 +759,25 @@ func TestHeaderAndLegendsWrapOnNarrowTerminal(t *testing.T) {
 		}
 	}
 }
+
+// Without a second sample no rate is known. Every view then shows a dash in
+// its rate column, not a zero that reads like a measured idle counter.
+func TestUnknownRateIsADash(t *testing.T) {
+	v := totalView(t)
+	for view, row := range map[string]*regexp.Regexp{
+		"category":  regexp.MustCompile(`(?m)^kernel +5 +3,384,603,951 +- `),
+		"core":      regexp.MustCompile(`(?m)^ +0 +HK .* 3,112,265,265 +-  │`),
+		"irq":       regexp.MustCompile(`(?m)^ +24 +nvme-queue .* -  +1,500,400  nvme0q0`),
+		"ipi":       regexp.MustCompile(`(?m)^LOC +3\.4G +- +3\.1G`),
+		"isolation": regexp.MustCompile(`(?m)^  LOC +- +3,392 `),
+	} {
+		out := New(testInfo(), Options{View: view, Width: 120}).Frame(v)
+		if !row.MatchString(out) {
+			t.Errorf("view %s: no row matching %s:\n%s", view, row, out)
+		}
+	}
+	out := New(testInfo(), Options{View: "core", Width: 120, Columns: 2}).Frame(v)
+	if !regexp.MustCompile(`(?m)^ +0 +HK .* 3\.1G +-  │`).MatchString(out) {
+		t.Errorf("core view in columns: CPU 0 has no dash for its rate:\n%s", out)
+	}
+}

@@ -5,5 +5,5 @@ Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts
 ── Per-CPU interrupt load ──   flags: i=isolcpus n=nohz_full r=rcu_nocbs   TYPE: P/E core or ht=SMT
   same CORE = SMT siblings
  CPU  ROLE FLG TYP  CORE  ND   TOTAL  RATE/s    CPU  ROLE FLG TYP  CORE  ND   TOTAL  RATE/s
-   0  HK   ... ht      0   0    3.1G       0      2  HK   ... ht      2   1   89.9M       0
-   1  HK   ... ht      1   0  103.1M       0      6  ISOL inr ht      2   1   21.1k       0
+   0  HK   ... ht      0   0    3.1G       -      2  HK   ... ht      2   1   89.9M       -
+   1  HK   ... ht      1   0  103.1M       -      6  ISOL inr ht      2   1   21.1k       -
