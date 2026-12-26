@@ -500,3 +500,53 @@ func TestIsolationColumnsKeepAGap(t *testing.T) {
 		}
 	}
 }
+
+// tableRows returns the lines of out that start with one of the IRQ names,
+// ignoring the leading marker of the isolation table.
+func tableRows(out string, names ...string) []string {
+	var rows []string
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimLeft(line, " !M")
+		for _, name := range names {
+			if strings.HasPrefix(trimmed, name+"  ") {
+				rows = append(rows, line)
+			}
+		}
+	}
+	return rows
+}
+
+// The category column of the IRQ view grows with its names, but not at the
+// cost of the line length: on a narrow terminal the rows still fit.
+func TestIRQViewLongCategoryFitsWidth(t *testing.T) {
+	v := totalView(t)
+	v.Cur.Lookup("40").Category = "mlx5_core-ctrl-txrx-and-more"
+	v.Cur.Lookup("41").Category = "mlx5_core-queue"
+	for _, width := range []int{80, 100, 120} {
+		out := New(testInfo(), Options{View: "irq", Width: width}).Frame(v)
+		rows := tableRows(out, "4", "24", "40", "41", "42")
+		if len(rows) != 5 {
+			t.Fatalf("width %d: found %d rows:\n%s", width, len(rows), out)
+		}
+		for _, row := range rows {
+			if n := utf8.RuneCountInString(row); n > width {
+				t.Errorf("width %d: row is %d wide: %q", width, n, row)
+			}
+		}
+		if !strings.Contains(out, "mlx5_core-queue  ") {
+			t.Errorf("width %d: the shorter long name was cut:\n%s", width, out)
+		}
+	}
+}
+
+// --no-trunc shows the whole category in the IRQ view, like the other
+// columns and like the isolation view.
+func TestIRQViewNoTruncKeepsCategory(t *testing.T) {
+	v := totalView(t)
+	const long = "a_very_long_driver_name-ctrl-txrx"
+	v.Cur.Lookup("40").Category = long
+	out := New(testInfo(), Options{View: "irq", Width: 120, NoTrunc: true}).Frame(v)
+	if !strings.Contains(out, long+"  0 ") {
+		t.Errorf("--no-trunc cut the category %q:\n%s", long, out)
+	}
+}

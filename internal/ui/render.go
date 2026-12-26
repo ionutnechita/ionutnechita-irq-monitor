@@ -575,8 +575,18 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 			catW = l
 		}
 	}
-	if catW > catMax {
-		catW = catMax
+	// Without --no-trunc the column stops at catMax, and on a narrow terminal
+	// at what leaves the other columns and a minimum of actions on the line.
+	if !r.opt.NoTrunc {
+		if fit := r.opt.Width - (34 + effW + smpW + minActW); catW > fit {
+			catW = fit
+		}
+		if catW > catMax {
+			catW = catMax
+		}
+		if catW < catMin {
+			catW = catMin
+		}
 	}
 	hdr := padLeft("IRQ", 5) + "  " + padRight("CATEGORY", catW) +
 		padRight("EFF", effW) + padRight("SMP_AFF", smpW) +
@@ -585,23 +595,24 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 
 	for i := 0; i < limit; i++ {
 		q := rows[i]
-		actW := r.opt.Width - (46 - catMin + catW + effW + smpW)
-		if actW < 8 {
-			actW = 8
+		actW := r.opt.Width - (34 + catW + effW + smpW)
+		if actW < minActW {
+			actW = minActW
 		}
 		rateStr := "-"
 		if v.HasRate {
 			rateStr = rate(q.rate)
 		}
 		actions := q.actions
-		eff, smp := q.eff, q.smp
+		cat, eff, smp := q.cat, q.eff, q.smp
 		if !r.opt.NoTrunc {
 			actions = trunc(actions, actW)
+			cat = trunc(q.cat, catW-2)
 			eff = trunc(q.eff, effW)
 			smp = trunc(q.smp, smpW)
 		}
 		b.WriteString(padLeft(q.name, 5) + "  " +
-			padRight(trunc(q.cat, catW-2), catW) +
+			padRight(cat, catW) +
 			padRight(eff, effW) +
 			padRight(smp, smpW) +
 			padLeft(rateStr, 10) +
@@ -857,6 +868,10 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 		}
 	}
 }
+
+// minActW is the least width left for the actions column of the irq table,
+// however narrow the terminal is.
+const minActW = 8
 
 // maxAct returns the actions column budget for the isolation view.
 func maxAct(opt Options) int {
