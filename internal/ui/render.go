@@ -234,8 +234,8 @@ func (r *Renderer) categories(b *strings.Builder, v model.View) {
 		// EFFECTIVE CPUS is the last column on the row; size it to fit the
 		// remaining terminal width and only truncate if --no-trunc isn't set.
 		effW := r.opt.Width - 61
-		if effW < 40 {
-			effW = 40
+		if effW < minEffW {
+			effW = minEffW
 		}
 		effStr := c.EffCPUs.String()
 		if !r.opt.NoTrunc {
@@ -840,6 +840,23 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 		effW := colW(6, 16, func(l model.IsolationLeak) string { return l.Eff.String() })
 		smpW := colW(8, 16, func(l model.IsolationLeak) string { return l.SMP.String() })
 
+		// On a narrow terminal the columns give way, the affinity masks
+		// first, down to their minimum, until a minimum of actions fits.
+		if !r.opt.NoTrunc {
+			over := isolFixedW + catW + onW + effW + smpW + minActW - r.opt.Width
+			for _, col := range []struct {
+				w   *int
+				min int
+			}{{&smpW, 8}, {&effW, 6}, {&onW, 8}, {&catW, 14}} {
+				if over <= 0 {
+					break
+				}
+				cut := min(over, *col.w-col.min)
+				*col.w -= cut
+				over -= cut
+			}
+		}
+
 		hdr := "  " + padLeft("IRQ", 5) + "  " + padRight("CATEGORY", catW) +
 			padRight("ON-ISOL", onW) + padRight("EFF", effW) + padRight("SMP_AFF", smpW) +
 			padLeft("ISOL/s", 9) + padLeft("ISOL-TOTAL", 13) + "  ACTIONS"
@@ -876,7 +893,7 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 			// marker, IRQ, the four sized columns, ISOL/s and ISOL-TOTAL.
 			actions := lk.Actions
 			if !r.opt.NoTrunc {
-				actW := r.opt.Width - (33 + catW + onW + effW + smpW)
+				actW := r.opt.Width - (isolFixedW + catW + onW + effW + smpW)
 				if actW < minActW {
 					actW = minActW
 				}
@@ -953,6 +970,15 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 		}
 	}
 }
+
+// minEffW is the least width left for the EFFECTIVE CPUS column of the
+// category table. With the 61 characters of the columns before it, a row
+// still fits a terminal of 80 columns.
+const minEffW = 16
+
+// isolFixedW is the width of the isolation table without the columns that
+// are sized to their content: marker, IRQ, ISOL/s, ISOL-TOTAL and the gaps.
+const isolFixedW = 33
 
 // minActW is the least width left for the actions column of the irq and
 // isolation tables, however narrow the terminal is.

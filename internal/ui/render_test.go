@@ -684,6 +684,52 @@ func bigHostViews(t *testing.T) (*sysinfo.Info, model.View, model.View) {
 	return info, totals, rates
 }
 
+// No view writes a line that is longer than the output width, from 80
+// columns up: not a table row, and not a header, legend or hint either.
+// Table rows also keep their columns: no value is cut down to nothing.
+func TestFramesFitWidth(t *testing.T) {
+	info, totals, rates := bigHostViews(t)
+	if len(rates.Leaks) == 0 || len(rates.IsolIPIs) == 0 {
+		t.Fatal("the test views have no isolation findings")
+	}
+	smallTotals, smallRates := totalView(t), rateView(t)
+	type host struct {
+		name string
+		info *sysinfo.Info
+		view model.View
+	}
+	hosts := []host{
+		{"144 CPUs, totals", info, totals}, {"144 CPUs, rates", info, rates},
+		{"8 CPUs, totals", testInfo(), smallTotals}, {"8 CPUs, rates", testInfo(), smallRates},
+	}
+	for _, h := range hosts {
+		for _, view := range []string{"all", "category", "core", "irq", "ipi", "isolation"} {
+			for _, width := range []int{80, 100, 120, 200} {
+				for _, opt := range []Options{
+					{}, {Top: 5}, {Columns: 1}, {Height: 40}, {NoZero: true}, {CPUFilter: cpuset.ParseList("0-5,140")},
+				} {
+					opt.View, opt.Width = view, width
+					out := New(h.info, opt).Frame(h.view)
+					for _, line := range strings.Split(out, "\n") {
+						if n := utf8.RuneCountInString(line); n > width {
+							t.Errorf("%s, view %s, width %d, %+v: line is %d wide: %q", h.name, view, width, opt, n, line)
+						}
+						for _, field := range strings.Fields(line) {
+							// "  … 12 more" is the note under a table cut by --top
+							if field == "…" && !strings.HasPrefix(line, "  … ") {
+								t.Errorf("%s, view %s, width %d: a value was cut to nothing: %q", h.name, view, width, line)
+							}
+						}
+					}
+					if t.Failed() {
+						t.Fatalf("first failing frame:\n%s", out)
+					}
+				}
+			}
+		}
+	}
+}
+
 // Below the width that the tables need, the header, the section titles and
 // the legends still wrap to the width.
 func TestHeaderAndLegendsWrapOnNarrowTerminal(t *testing.T) {
