@@ -643,3 +643,73 @@ func TestSystemWideCounterNotUnderCPU0(t *testing.T) {
 		}
 	}
 }
+
+// bigHostViews builds views of the 144-CPU capture as a live, isolated host
+// would give them: with affinity masks, some of them long, IRQs that reach
+// the isolated CPUs, and, in the second view, rates.
+func bigHostViews(t *testing.T) (*sysinfo.Info, model.View, model.View) {
+	t.Helper()
+	path := filepath.Join("..", "irq", "testdata", "interrupts-144cpu.txt")
+	take := func(at time.Duration, grow uint64) model.Sample {
+		snap, err := irq.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		masks := []string{"0-1,36-37,72-73,108-109", "0-143", "2-35,38-71", "5", "0,2,4,6,8,10,12,14,16,18,20,22,24,26,28,30,32,34"}
+		for i, q := range snap.IRQs {
+			if q.Special {
+				continue
+			}
+			q.EffAff = cpuset.ParseList(strconv.Itoa(snap.CPUList[i%len(snap.CPUList)]))
+			q.SMPAff = cpuset.ParseList(masks[i%len(masks)])
+			for c := range q.Counts {
+				if (i+c)%7 == 0 {
+					q.Counts[c] += grow * uint64(1+i%5)
+					q.Total += grow * uint64(1+i%5)
+				}
+			}
+		}
+		return model.Sample{Time: time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Add(at), Snap: snap}
+	}
+	first := take(0, 0)
+	info := sysinfo.Offline(first.Snap.CPUList, "6.12.0-264.28.1.el10_3.x86_64")
+	info.Realtime = true
+	info.Isolcpus = cpuset.ParseList("2-35,38-71,74-107,110-143")
+	info.NohzFull = info.Isolcpus
+	info.RcuNocbs = info.Isolcpus
+	info.IrqAffinity = cpuset.ParseList("0-1,36-37,72-73,108-109")
+	info.DefaultAff = info.IrqAffinity
+	totals := model.Build(info, model.Sample{}, first)
+	rates := model.Build(info, first, take(time.Second, 1500))
+	return info, totals, rates
+}
+
+// Below the width that the tables need, the header, the section titles and
+// the legends still wrap to the width.
+func TestHeaderAndLegendsWrapOnNarrowTerminal(t *testing.T) {
+	info, _, rates := bigHostViews(t)
+	for _, view := range []string{"all", "category", "core", "irq", "ipi", "isolation"} {
+		for _, width := range []int{50, 60, 70} {
+			out := New(info, Options{View: view, Width: width, Top: 3}).Frame(rates)
+			lines := strings.Split(out, "\n")
+			inHeader := true
+			for i, line := range lines {
+				if strings.HasPrefix(line, "──") {
+					inHeader = false
+				}
+				legend := strings.HasPrefix(line, "──") || strings.HasPrefix(line, "* =") ||
+					strings.HasPrefix(line, "  ! =") || strings.HasPrefix(line, "  Architectural") ||
+					strings.HasPrefix(line, "  Fix") || strings.HasPrefix(line, "  Managed") ||
+					// the wrapped rest of a section title, but not the column
+					// header of the irq table, which starts with spaces too
+					(i > 0 && strings.HasPrefix(lines[i-1], "──") && strings.HasPrefix(line, "  ") && !strings.HasPrefix(line, "  IRQ"))
+				if !inHeader && !legend {
+					continue
+				}
+				if n := utf8.RuneCountInString(line); n > width {
+					t.Errorf("view %s, width %d: line is %d wide: %q", view, width, n, line)
+				}
+			}
+		}
+	}
+}

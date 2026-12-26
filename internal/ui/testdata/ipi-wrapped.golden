@@ -1,8 +1,12 @@
-irq-monitor  kernel 6.12.0-test PREEMPT_RT   CPUs: 8 online   NUMA nodes: 2
-Isolation isolcpus=4-7  nohz_full=4-7  rcu_nocbs=4-6   Housekeeping=0-3
+irq-monitor  kernel 6.12.0-test PREEMPT_RT
+  CPUs: 8 online   NUMA nodes: 2
+Isolation isolcpus=4-7  nohz_full=4-7  rcu_nocbs=4-6
+  Housekeeping=0-3
 Default IRQ aff 0-3   cmdline irqaffinity=0-3
-Totals 13 IRQs, 6 categories, 3,391,490,297 interrupts
-── Per-CPU kernel / IPI counters ──   cells = lifetime totals
+Totals 13 IRQs, 6 categories,
+  3,391,490,297 interrupts
+── Per-CPU kernel / IPI counters ──
+  cells = lifetime totals
 SYMBOL    TOTAL  RATE/s      C0     C1     C2     C3
 NMI           0       0       .      .      .      .
 LOC        3.4G       0    3.1G  92.6M  81.2M  80.1M
@@ -16,4 +20,6 @@ LOC        3.4G       0     849    850    846    847
 RES       17.8M       0       1      1      1      2
 CAL        8.7M       0   18.3k  18.3k  18.3k  18.3k
 ERR           0       0  system-wide, not per CPU
-* = isolated   LOC=local-timer RES=reschedule CAL=func-call-IPI TLB=shootdown NMI/PMI/IWI=nmi/perf/irq-work
+* = isolated   LOC=local-timer RES=reschedule
+  CAL=func-call-IPI TLB=shootdown
+  NMI/PMI/IWI=nmi/perf/irq-work

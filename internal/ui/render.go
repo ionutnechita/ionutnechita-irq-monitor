@@ -108,52 +108,104 @@ func (r *Renderer) Frame(v model.View) string {
 	return b.String()
 }
 
+// seg is one piece of a header or legend line: text, the separator that
+// precedes it when it is not first on its line, and an optional colour. A
+// label is written before the text, uncoloured, and stays with it.
+type seg struct {
+	sep, text, color string
+	label            string
+}
+
+// words splits text at its spaces into pieces of one colour, so that a
+// sentence can be wrapped between any two words.
+func words(color, text string) []seg {
+	var out []seg
+	for _, w := range strings.Fields(text) {
+		out = append(out, seg{sep: " ", text: w, color: color})
+	}
+	return out
+}
+
+// wrapped writes the pieces as one line, starting a new line, indented like
+// the first plus two, before a piece that would cross the output width. A
+// piece is never split, so a single piece wider than the width still
+// overflows.
+func (r *Renderer) wrapped(b *strings.Builder, indent string, segs ...seg) {
+	b.WriteString(indent)
+	col := utf8.RuneCountInString(indent)
+	start := col
+	for _, s := range segs {
+		w := utf8.RuneCountInString(s.label) + utf8.RuneCountInString(s.text)
+		sepW := utf8.RuneCountInString(s.sep)
+		switch {
+		case col == start:
+			// first piece of a line: no separator
+		case col+sepW+w > r.opt.Width:
+			b.WriteString("\n" + indent + "  ")
+			start = utf8.RuneCountInString(indent) + 2
+			col = start
+		default:
+			b.WriteString(s.sep)
+			col += sepW
+		}
+		b.WriteString(s.label)
+		if s.color != "" {
+			b.WriteString(r.c(s.color, s.text))
+		} else {
+			b.WriteString(s.text)
+		}
+		col += w
+	}
+	b.WriteByte('\n')
+}
+
 func (r *Renderer) header(b *strings.Builder, v model.View) {
 	in := r.info
-	rt := ""
+	line := []seg{
+		{text: "irq-monitor", color: bold + cyan},
+		{sep: "  ", text: "kernel"},
+		{sep: " ", text: in.Kernel, color: bold},
+	}
 	if in.Realtime {
-		rt = r.c(green+bold, " PREEMPT_RT")
+		line = append(line, seg{sep: " ", text: "PREEMPT_RT", color: green + bold})
 	}
-	b.WriteString(r.c(bold+cyan, "irq-monitor"))
-	b.WriteString("  kernel ")
-	b.WriteString(r.c(bold, in.Kernel))
-	b.WriteString(rt)
-	b.WriteString("   CPUs: ")
-	b.WriteString(strconv.Itoa(in.OnlineCPUs.Len()))
-	b.WriteString(" online   NUMA nodes: ")
-	b.WriteString(strconv.Itoa(len(in.NodeCPUs)))
-	b.WriteByte('\n')
+	line = append(line,
+		seg{sep: "   ", text: "CPUs: " + strconv.Itoa(in.OnlineCPUs.Len()) + " online"},
+		seg{sep: "   ", text: "NUMA nodes: " + strconv.Itoa(len(in.NodeCPUs))})
+	r.wrapped(b, "", line...)
 
-	b.WriteString(r.c(gray, "Isolation "))
-	b.WriteString("isolcpus=" + r.c(yellow, in.Isolcpus.String()))
-	b.WriteString("  nohz_full=" + r.c(yellow, in.NohzFull.String()))
-	b.WriteString("  rcu_nocbs=" + r.c(yellow, in.RcuNocbs.String()))
-	b.WriteString("   Housekeeping=" + r.c(green, in.Housekeeping().String()))
-	b.WriteByte('\n')
+	r.wrapped(b, "",
+		seg{text: "Isolation", color: gray},
+		seg{sep: " ", label: "isolcpus=", text: in.Isolcpus.String(), color: yellow},
+		seg{sep: "  ", label: "nohz_full=", text: in.NohzFull.String(), color: yellow},
+		seg{sep: "  ", label: "rcu_nocbs=", text: in.RcuNocbs.String(), color: yellow},
+		seg{sep: "   ", label: "Housekeeping=", text: in.Housekeeping().String(), color: green})
 
-	b.WriteString(r.c(gray, "Default IRQ aff "))
-	b.WriteString(in.DefaultAff.String())
+	line = []seg{{text: "Default IRQ aff", color: gray}, {sep: " ", text: in.DefaultAff.String()}}
 	if !in.IrqAffinity.Empty() {
-		b.WriteString("   cmdline irqaffinity=" + in.IrqAffinity.String())
+		line = append(line, seg{sep: "   ", text: "cmdline irqaffinity=" + in.IrqAffinity.String()})
 	}
-	b.WriteByte('\n')
+	r.wrapped(b, "", line...)
 
 	if in.Hybrid {
-		b.WriteString(r.c(gray, "Hybrid "))
-		b.WriteString("P-cores=" + r.c(cyan, in.PCores.String()))
-		b.WriteString("  E-cores=" + r.c(yellow, in.ECores.String()))
-		b.WriteByte('\n')
+		r.wrapped(b, "",
+			seg{text: "Hybrid", color: gray},
+			seg{sep: " ", label: "P-cores=", text: in.PCores.String(), color: cyan},
+			seg{sep: "  ", label: "E-cores=", text: in.ECores.String(), color: yellow})
 	}
 
-	b.WriteString(r.c(gray, "Totals "))
-	b.WriteString(strconv.Itoa(v.TotalIRQs) + " IRQs, ")
-	b.WriteString(strconv.Itoa(len(v.Categories)) + " categories, ")
-	b.WriteString(commaUint(v.GrandTotal) + " interrupts")
-	if v.HasRate {
-		b.WriteString("   sample " + strconv.FormatFloat(v.Interval.Seconds(), 'f', 2, 64) + "s")
-		b.WriteString("   " + r.c(bold, rate(v.GrandRate)+"/s total"))
+	line = []seg{
+		{text: "Totals", color: gray},
+		{sep: " ", text: strconv.Itoa(v.TotalIRQs) + " IRQs,"},
+		{sep: " ", text: strconv.Itoa(len(v.Categories)) + " categories,"},
+		{sep: " ", text: commaUint(v.GrandTotal) + " interrupts"},
 	}
-	b.WriteString("\n")
+	if v.HasRate {
+		line = append(line,
+			seg{sep: "   ", text: "sample " + strconv.FormatFloat(v.Interval.Seconds(), 'f', 2, 64) + "s"},
+			seg{sep: "   ", text: rate(v.GrandRate) + "/s total", color: bold})
+	}
+	r.wrapped(b, "", line...)
 }
 
 func (r *Renderer) categories(b *strings.Builder, v model.View) {
@@ -203,8 +255,11 @@ func (r *Renderer) categories(b *strings.Builder, v model.View) {
 }
 
 func (r *Renderer) cores(b *strings.Builder, v model.View) {
-	b.WriteString(r.c(bold+blue, "── Per-CPU interrupt load ──"))
-	b.WriteString(r.c(gray, "   flags: i=isolcpus n=nohz_full r=rcu_nocbs   TYPE: P/E core or ht=SMT   same CORE = SMT siblings\n"))
+	r.wrapped(b, "",
+		seg{text: "── Per-CPU interrupt load ──", color: bold + blue},
+		seg{sep: "   ", text: "flags: i=isolcpus n=nohz_full r=rcu_nocbs", color: gray},
+		seg{sep: "   ", text: "TYPE: P/E core or ht=SMT", color: gray},
+		seg{sep: "   ", text: "same CORE = SMT siblings", color: gray})
 
 	cores := make([]model.CoreStat, 0, len(v.Cores))
 	for _, cs := range v.Cores {
@@ -628,12 +683,13 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 // a matrix. Isolated CPUs are marked with '*' and colored, so it's immediately
 // visible whether nohz_full/isolcpus are quiescing the timer tick and IPIs.
 func (r *Renderer) ipis(b *strings.Builder, v model.View) {
-	b.WriteString(r.c(bold+blue, "── Per-CPU kernel / IPI counters ──"))
+	cells := "cells = lifetime totals"
 	if v.HasRate {
-		b.WriteString(r.c(gray, "   cells = interrupts/s\n"))
-	} else {
-		b.WriteString(r.c(gray, "   cells = lifetime totals\n"))
+		cells = "cells = interrupts/s"
 	}
+	r.wrapped(b, "",
+		seg{text: "── Per-CPU kernel / IPI counters ──", color: bold + blue},
+		seg{sep: "   ", text: cells, color: gray})
 
 	// Columns to display, honoring the --cpu filter.
 	var cols []int
@@ -716,7 +772,14 @@ func (r *Renderer) ipis(b *strings.Builder, v model.View) {
 			b.WriteByte('\n')
 		}
 	}
-	b.WriteString(r.c(gray, "* = isolated   LOC=local-timer RES=reschedule CAL=func-call-IPI TLB=shootdown NMI/PMI/IWI=nmi/perf/irq-work\n"))
+	legend := []seg{{text: "* = isolated", color: gray}}
+	for i, w := range words(gray, "LOC=local-timer RES=reschedule CAL=func-call-IPI TLB=shootdown NMI/PMI/IWI=nmi/perf/irq-work") {
+		if i == 0 {
+			w.sep = "   "
+		}
+		legend = append(legend, w)
+	}
+	r.wrapped(b, "", legend...)
 }
 
 // isolation renders the isolation check: device IRQs whose affinity or activity
@@ -740,8 +803,9 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 	// Summary verdict.
 	switch {
 	case len(v.Leaks) == 0:
-		b.WriteString("  isolcpus=" + r.c(yellow, v.Isolcpus.String()) +
-			r.c(green, "  ✓ no device IRQ reaches the isolated cores\n"))
+		r.wrapped(b, "  ",
+			seg{label: "isolcpus=", text: v.Isolcpus.String(), color: yellow},
+			seg{sep: "  ", text: "✓ no device IRQ reaches the isolated cores", color: green})
 	default:
 		msg := strconv.Itoa(len(v.Leaks)) + " IRQ(s) reach isolcpus=" + v.Isolcpus.String()
 		if firing > 0 {
@@ -751,7 +815,7 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 		if firing > 0 {
 			col = red
 		}
-		b.WriteString("  " + r.c(bold+col, msg) + "\n")
+		r.wrapped(b, "  ", words(bold+col, msg)...)
 	}
 
 	if len(v.Leaks) > 0 {
@@ -830,7 +894,10 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 		if limit < len(v.Leaks) {
 			b.WriteString(r.c(gray, "  … "+strconv.Itoa(len(v.Leaks)-limit)+" more (use --top to show)\n"))
 		}
-		b.WriteString(r.c(gray, "  ! = firing on isolated cores now   M = kernel-managed/pinned (can't be re-masked from userspace)\n"))
+		r.wrapped(b, "  ",
+			seg{text: "! = firing on isolated cores now", color: gray},
+			seg{sep: "   ", text: "M = kernel-managed/pinned", color: gray},
+			seg{sep: " ", text: "(can't be re-masked from userspace)", color: gray})
 
 		// Split remediation: steerable IRQs take a userspace re-mask; managed
 		// per-CPU IRQs (nvme/NIC queues) reject the write (-EIO) and need the
@@ -848,29 +915,32 @@ func (r *Renderer) isolation(b *strings.Builder, v model.View) {
 			}
 		}
 		if !hk.Empty() && len(steerable) > 0 {
-			b.WriteString(r.c(gray, "\n  Fix (steerable) — restrict requested affinity to housekeeping ("+hk.String()+"):\n"))
+			b.WriteByte('\n')
+			r.wrapped(b, "  ", words(gray, "Fix (steerable) — restrict requested affinity to housekeeping ("+hk.String()+"):")...)
 			for _, lk := range steerable {
 				b.WriteString(r.c(gray, "    echo "+hk.String()+
 					" > /proc/irq/"+lk.Name+"/smp_affinity_list\n"))
 			}
-			b.WriteString(r.c(gray, "  Or persistently at boot: irqaffinity="+hk.String()+"\n"))
+			r.wrapped(b, "  ", words(gray, "Or persistently at boot: irqaffinity="+hk.String())...)
 		}
 		if len(managed) > 0 {
 			names := make([]string, len(managed))
 			for i, lk := range managed {
 				names[i] = lk.Name
 			}
-			b.WriteString(r.c(gray, "\n  Managed/pinned (IRQ "+strings.Join(names, ",")+
-				") — per-CPU queues; a userspace re-mask is rejected (-EIO).\n"))
-			b.WriteString(r.c(gray, "  Keep these off the isolated cores at boot: isolcpus=managed_irq,"+
-				v.Isolcpus.String()+"\n"))
+			b.WriteByte('\n')
+			r.wrapped(b, "  ", words(gray, "Managed/pinned (IRQ "+strings.Join(names, ", ")+
+				") — per-CPU queues; a userspace re-mask is rejected (-EIO).")...)
+			r.wrapped(b, "  ", words(gray, "Keep these off the isolated cores at boot: isolcpus=managed_irq,"+
+				v.Isolcpus.String())...)
 		}
 	}
 
 	// Architectural counters still hitting isolated cores (affinity can't move
 	// these; nohz_full / rcu_nocbs are what quiesce them).
 	if len(v.IsolIPIs) > 0 {
-		b.WriteString(r.c(gray, "\n  Architectural counters still on isolated cores (need nohz_full/rcu_nocbs, not affinity):\n"))
+		b.WriteByte('\n')
+		r.wrapped(b, "  ", words(gray, "Architectural counters still on isolated cores (need nohz_full/rcu_nocbs, not affinity):")...)
 		b.WriteString(r.c(gray, "  "+padRight("SYM", 6)+padLeft("ISOL/s", 9)+padLeft("ISOL-TOTAL", 13)+"  DESC\n"))
 		for _, ii := range v.IsolIPIs {
 			rateStr := "-"
