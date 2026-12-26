@@ -173,6 +173,13 @@ the matrix auto-wraps to the terminal width into stacked CPU blocks; use `--cpu`
 to focus on specific cores. Terminal width is detected automatically (TIOCGWINSZ)
 and tracked across resizes in `--live`.
 
+**Width.** From 80 columns up every line fits the width: long values are cut
+with `…` (unless `--no-trunc`), and the header and legend lines wrap. Below
+80 columns the header and legends still wrap, but the tables keep their
+minimum columns and their rows are longer than the terminal. An explicit
+`--columns N` is used as given and needs about 47 characters per column;
+`--columns 0` only folds into as many columns as fit.
+
 **Isolation view** (`--view isolation`)
 
 Turns the manual "compare each IRQ's affinity against `isolcpus`" into a verdict.
