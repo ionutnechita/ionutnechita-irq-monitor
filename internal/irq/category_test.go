@@ -20,6 +20,7 @@ func TestDeriveFromAction(t *testing.T) {
 		"timer":                "timer",
 		"enp2s0":               "enp2s0", // netdev name, no queue suffix
 		"i801_smbus":           "i801_smbus",
+		"ahci[0000:00:1f.2]":   "ahci", // device address in brackets
 	}
 	for in, want := range cases {
 		if got := deriveFromAction(in); got != want {

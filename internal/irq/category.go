@@ -123,8 +123,9 @@ func deriveFunction(action string) string {
 // deriveFromAction extracts a driver-ish prefix from an action/device name.
 func deriveFromAction(a string) string {
 	// Cut at the first separator: queues/channels live after these
-	// (e.g. "ice-...-TxRx-3" -> "ice", "idma64.0" -> "idma64").
-	if idx := strings.IndexAny(a, "-@: ."); idx >= 0 {
+	// (e.g. "ice-...-TxRx-3" -> "ice", "idma64.0" -> "idma64",
+	// "ahci[0000:00:1f.2]" -> "ahci").
+	if idx := strings.IndexAny(a, "-@: .["); idx >= 0 {
 		a = a[:idx]
 	}
 	// Strip only a "<idx>q<n>" style per-queue suffix (e.g. "nvme0q1" -> "nvme").
