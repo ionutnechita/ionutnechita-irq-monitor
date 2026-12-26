@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/IonutNechita/irq-monitor/internal/cpuset"
 	"github.com/IonutNechita/irq-monitor/internal/model"
@@ -564,14 +565,27 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 			}
 		}
 	}
-	hdr := padLeft("IRQ", 5) + "  " + padRight("CATEGORY", 12) +
+	// The category column grows to fit the names shown, plus a gap, so that
+	// a long name neither runs into EFF nor is cut down to a prefix it
+	// shares with its siblings ("mlx5_core-queue" / "mlx5_core-ctrl").
+	const catMin, catMax = 12, 26
+	catW := catMin
+	for i := 0; i < limit; i++ {
+		if l := utf8.RuneCountInString(rows[i].cat) + 2; l > catW {
+			catW = l
+		}
+	}
+	if catW > catMax {
+		catW = catMax
+	}
+	hdr := padLeft("IRQ", 5) + "  " + padRight("CATEGORY", catW) +
 		padRight("EFF", effW) + padRight("SMP_AFF", smpW) +
 		padLeft("RATE/s", 10) + padLeft("TOTAL", 15) + "  ACTIONS"
 	b.WriteString(r.c(gray, hdr) + "\n")
 
 	for i := 0; i < limit; i++ {
 		q := rows[i]
-		actW := r.opt.Width - (46 + effW + smpW)
+		actW := r.opt.Width - (46 - catMin + catW + effW + smpW)
 		if actW < 8 {
 			actW = 8
 		}
@@ -587,7 +601,7 @@ func (r *Renderer) irqs(b *strings.Builder, v model.View) {
 			smp = trunc(q.smp, smpW)
 		}
 		b.WriteString(padLeft(q.name, 5) + "  " +
-			padRight(trunc(q.cat, 12), 12) +
+			padRight(trunc(q.cat, catW-2), catW) +
 			padRight(eff, effW) +
 			padRight(smp, smpW) +
 			padLeft(rateStr, 10) +

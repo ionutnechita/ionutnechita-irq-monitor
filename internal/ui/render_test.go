@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/IonutNechita/irq-monitor/internal/cpuset"
 	"github.com/IonutNechita/irq-monitor/internal/irq"
@@ -436,5 +437,43 @@ func TestJSONIPIs144CPU(t *testing.T) {
 	// Spot values read off the capture by hand.
 	if loc := doc.IPIs[1]; loc.Name != "LOC" || loc.Total != 829906306 || loc.PerCPU[0].Total != 104118942 || loc.PerCPU[143].Total != 1236218 {
 		t.Errorf("LOC = total %d, cpu0 %d, cpu143 %d", loc.Total, loc.PerCPU[0].Total, loc.PerCPU[143].Total)
+	}
+}
+
+// A category name longer than the default column must not run into the next
+// column, and distinct long names must stay distinguishable.
+func TestIRQViewLongCategory(t *testing.T) {
+	v := totalView(t)
+	v.Cur.Lookup("40").Category = "mlx5_core-queue"
+	v.Cur.Lookup("41").Category = "mlx5_core-ctrl"
+	out := New(testInfo(), Options{View: "irq", Width: 120}).Frame(v)
+
+	lines := strings.Split(out, "\n")
+	var header string
+	for _, line := range lines {
+		if strings.Contains(line, "CATEGORY") {
+			header = line
+		}
+	}
+	effCol := utf8.RuneCountInString(header[:strings.Index(header, "EFF")])
+	for _, want := range []string{"mlx5_core-queue  ", "mlx5_core-ctrl  "} {
+		if !strings.Contains(out, want) {
+			t.Errorf("irq view does not show %q followed by a gap:\n%s", want, out)
+		}
+	}
+	// Every row keeps its affinity under the EFF heading.
+	for _, name := range []string{"40", "41", "24"} {
+		q := v.Cur.Lookup(name)
+		var row string
+		for _, line := range lines {
+			if strings.HasPrefix(strings.TrimSpace(line), name+" ") {
+				row = line
+			}
+		}
+		runes := []rune(row)
+		eff := q.EffAff.String()
+		if len(runes) < effCol+len(eff) || string(runes[effCol:effCol+len(eff)]) != eff || runes[effCol-1] != ' ' {
+			t.Errorf("IRQ %s: affinity %q is not at column %d of %q", name, eff, effCol, row)
+		}
 	}
 }
